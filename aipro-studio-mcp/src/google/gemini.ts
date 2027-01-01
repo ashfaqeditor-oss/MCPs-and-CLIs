@@ -1,3 +1,4 @@
+import { setTimeout as pause } from "node:timers/promises";
 import { fetch as longFetch } from "undici";
 import { UserError } from "../errors.ts";
 import { geminiHost as base, patient } from "./hosts.ts";
@@ -29,13 +30,19 @@ export interface ContentPart {
   annotations?: { type: string; url?: string; title?: string; speaker?: string; style?: string }[];
 }
 
+interface Problem {
+  /** A word such as "invalid_request" from the Interactions API, a number elsewhere. */
+  code?: number | string;
+  message?: string;
+}
+
 export interface Interaction {
   id?: string;
   status?: string;
   model?: string;
-  steps?: { type: string; content?: ContentPart[]; error?: { code?: number | string; message?: string } }[];
-  errors?: { code?: number | string; message?: string }[];
-  error?: { code?: number | string; message?: string };
+  steps?: { type: string; content?: ContentPart[]; error?: Problem }[];
+  errors?: Problem[];
+  error?: Problem;
 }
 
 export interface ModelInfo {
@@ -69,36 +76,56 @@ async function call<T>(key: string, method: string, path: string, body?: unknown
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-/** Some endpoints wrap the error in a list, so both shapes are accepted. */
+/**
+ * Google answers in two styles. The Interactions API puts a word in `code`. Its gateway and the older
+ * endpoints put a number there and the word in `status` or `details`, sometimes all inside a list.
+ */
 export function readError(status: number, text: string): GoogleError {
-  let parsed: { error?: { status?: string; message?: string; details?: { reason?: string }[] } } | undefined;
+  let problem: (Problem & { status?: string; details?: { reason?: string }[] }) | undefined;
   try {
     const value = JSON.parse(text);
-    parsed = Array.isArray(value) ? value[0] : value;
+    problem = (Array.isArray(value) ? value[0] : value)?.error;
   } catch {
     // Not JSON: a proxy or a gateway answered.
   }
-  const detail = parsed?.error?.message?.trim() || `HTTP ${status}`;
-  const reason = parsed?.error?.details?.find((item) => item.reason)?.reason;
-  const code = reason ?? parsed?.error?.status ?? `HTTP_${status}`;
+  const detail = problem?.message?.trim() || `HTTP ${status}`;
+  const word = typeof problem?.code === "string" ? problem.code : problem?.status;
+  const code = problem?.details?.find((item) => item.reason)?.reason ?? word ?? `HTTP_${status}`;
   return new GoogleError(status, code, detail, hintFor(status, code, detail));
 }
 
-export function hintFor(status: number, code: string, detail: string): string | undefined {
-  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(`${code} ${detail}`)) {
+/** What the person can do about it. Codes: https://ai.google.dev/gemini-api/docs/api-errors */
+function hintFor(status: number, code: string, detail: string): string | undefined {
+  const about = `${code} ${detail}`;
+  if (status === 401 || /API_KEY_INVALID|API key (not valid|expired)/i.test(about)) {
     return "The Gemini API key no longer works. Create a new one in Google AI Studio, then disconnect this connector and connect it again.";
   }
-  if (/free.?tier|limit: 0|billing|paid tier|prepay|FAILED_PRECONDITION/i.test(`${code} ${detail}`)) {
-    return "This model needs a key with billing turned on. Turn it on for the key's project in Google AI Studio (aistudio.google.com), then try again.";
+  if (status === 402 || /payment_required|prepa(y|id)/i.test(about)) {
+    return "The key's prepaid balance is used up. Add to it at aistudio.google.com/billing. Google's monthly plan credits also pause while that balance is empty.";
   }
-  if (/PROHIBITED|SAFETY|blocked|policy/i.test(`${code} ${detail}`)) {
-    return "Google's safety filter stopped this one. Rephrase the prompt, or remove real people, brands or vocals from the references.";
+  if (/free.?tier|limit: 0|billing|paid tier|failed_precondition/i.test(about)) {
+    return "This model needs a key with billing turned on. Turn it on for the key's project at aistudio.google.com. Google AI Pro subscribers can claim monthly credits for it there.";
   }
   if (status === 403) return "This key isn't allowed to use that model. Check the key's project and restrictions in Google AI Studio.";
   if (status === 404) return "Google doesn't offer that model or item to this key. list_models shows what it does offer.";
-  if (status === 429) return "The key reached its rate or spending limit. Wait a minute, or check the limits in Google AI Studio.";
-  if (status >= 500) return "Google's service is busy. Try again in a minute.";
+  if (/prohibited|safety|recitation|spii|blocklist|blocked|policy/i.test(about)) {
+    return "Google's safety filter stopped this one. Rephrase the prompt, or remove real people, brands or vocals from the references.";
+  }
+  if (isDailyLimit(about)) return "The key used up its limit for today. It resets at midnight Pacific time.";
+  if (status === 429 || isBusyCode(code)) return "Google is busy, or the key sends too much at once. Wait a minute and try again.";
+  if (status >= 500 && status !== 501) return "Google's service is busy. Try again in a minute.";
   return undefined;
+}
+
+const isDailyLimit = (about: string): boolean => /quota_exceeded|per.?day|daily/i.test(about);
+const isBusyCode = (code: string): boolean =>
+  /^(RESOURCE_EXHAUSTED|rate_limit_exceeded|too_many_requests|(SERVICE_)?UNAVAILABLE|DEADLINE_EXCEEDED|INTERNAL|api_error)$/i.test(code);
+
+/** True when the same request is likely to work a little later. Nothing was made, so nothing was charged. */
+export function isBusy({ status, code, detail }: Pick<GoogleError, "code" | "detail"> & { status?: number }): boolean {
+  const about = `${code} ${detail}`;
+  if (isDailyLimit(about) || /limit: 0|free.?tier|billing|spend/i.test(about)) return false;
+  return status === undefined ? isBusyCode(code) : status === 429 || status === 503;
 }
 
 // ---------------------------------------------------------------- models and interactions
@@ -155,12 +182,31 @@ export function readOutput(interaction: Interaction): Output {
   };
 }
 
-/** The reason a finished interaction has nothing to show, in Google's words when it gives any. */
-export function readFailure(interaction: Interaction): string | undefined {
+/** Why a finished interaction has nothing to show. Background jobs report their problems here instead of as an HTTP error. */
+export function readFailure(interaction: Interaction): { code: string; detail: string; hint?: string } | undefined {
   const problem =
     interaction.error ?? interaction.errors?.[0] ?? interaction.steps?.findLast((step) => step.error)?.error;
-  return problem?.message ?? (problem?.code === undefined ? undefined : String(problem.code));
+  if (!problem) return undefined;
+  const code = String(problem.code ?? "");
+  const detail = problem.message?.trim() || code;
+  return { code, detail, hint: hintFor(0, code, detail) };
 }
+
+/**
+ * Starts a generation in the background, which survives a lost connection. Google doesn't list which
+ * models can do that, so one that refuses without a clear reason is asked again to answer directly.
+ */
+export async function startInteraction(key: string, body: object, waitMs: { background: number; direct: number }): Promise<Interaction> {
+  try {
+    return await createInteraction(key, { ...body, background: true }, waitMs.background);
+  } catch (error) {
+    if (!(error instanceof GoogleError) || !isUnexplained(error)) throw error;
+    return createInteraction(key, body, waitMs.direct);
+  }
+}
+
+/** A refusal that says nothing the person could act on. */
+export const isUnexplained = ({ status, hint }: GoogleError): boolean => status === 501 || (status === 400 && !hint);
 
 // ---------------------------------------------------------------- files
 
@@ -208,13 +254,18 @@ export async function uploadFile(key: string, bytes: Uint8Array, mime: string, n
   }
   if (!file) throw new GoogleError(502, "UPLOAD", "the upload did not finish", "Try again in a minute.");
 
-  const deadline = Date.now() + 3 * 60_000;
-  while (file.state === "PROCESSING" && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    file = await call<GoogleFile>(key, "GET", `/v1beta/${file.name}`);
-  }
+  file = await untilReady(key, file);
   if (file.state === "FAILED") throw new UserError(`Google couldn't read ${name}.`, file.error?.message ?? "Try converting it to MP4, PNG or JPEG.");
   return file.uri;
+}
+
+async function untilReady(key: string, file: GoogleFile): Promise<GoogleFile> {
+  const deadline = Date.now() + 3 * 60_000;
+  while (file.state === "PROCESSING" && Date.now() < deadline) {
+    await pause(2000);
+    file = await call<GoogleFile>(key, "GET", `/v1beta/${file.name}`);
+  }
+  return file;
 }
 
 /** Opens a generated file. The API key is only ever sent to Google's API host. */
@@ -222,6 +273,11 @@ export async function downloadFile(key: string, uri: string): Promise<ReadableSt
   const url = new URL(uri, base());
   const ours = url.origin === new URL(base()).origin;
   const name = /\/files\/([\w-]+)/.exec(url.pathname)?.[1];
+  if (ours && name) {
+    // A finished video can take a moment to become available.
+    const file = await untilReady(key, await call<GoogleFile>(key, "GET", `/v1beta/files/${name}`));
+    if (file.state === "FAILED") throw new GoogleError(502, "FILE_FAILED", file.error?.message ?? "the finished file is not available", "Ask again to make a new one.");
+  }
   const address = ours && name ? `${base()}/v1beta/files/${name}:download?alt=media` : url.href;
   const response = await longFetch(address, {
     dispatcher: patient,

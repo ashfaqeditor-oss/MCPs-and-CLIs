@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { BUSY_WAITS } from "../src/google/generate.ts";
 import { openChat } from "./chat.ts";
-import { error, SAMPLES } from "./google.ts";
+import { refusal, SAMPLES } from "./google.ts";
 import { call } from "./sign-in.ts";
 
 const chat = openChat();
@@ -22,7 +23,7 @@ describe("images", () => {
   });
 
   test("several versions come from separate requests, and one failure doesn't spoil the rest", async () => {
-    chat.google.next.push(({ path }) => (path === "/v1beta/interactions" ? error(400, "INVALID_ARGUMENT", "Blocked by the safety policy.") : undefined));
+    chat.google.next.push(({ path }) => (path === "/v1beta/interactions" ? refusal(400, "safety", "Blocked by the safety policy.") : undefined));
     const before = chat.google.asked().length;
     const { data, text } = await chat.make("generate_image", { prompt: "Four hats", count: 4 });
     expect(chat.google.asked().length - before).toBe(4);
@@ -53,17 +54,35 @@ describe("images", () => {
 });
 
 describe("when Google says no", () => {
-  const refuse = (...args: Parameters<typeof error>) => chat.google.next.push(({ path }) => (path === "/v1beta/interactions" ? error(...args) : undefined));
+  const make = () => call(chat.client, "generate_image", { prompt: "A cat" });
+  const refuse = (...args: Parameters<typeof refusal>) => chat.google.next.push(({ path }) => (path === "/v1beta/interactions" ? refusal(...args) : undefined));
 
-  test("a missing payment method is explained", async () => {
-    refuse(429, "RESOURCE_EXHAUSTED", "Quota exceeded for metric free_tier_requests, limit: 0");
-    const answer = await call(chat.client, "generate_image", { prompt: "A cat" });
-    expect(answer).toMatchObject({ isError: true, text: expect.stringContaining("billing turned on") });
+  test.each([
+    ["no billing", 400, "failed_precondition", "Billing is not enabled for this project.", "billing turned on"],
+    ["no free use of this model", 429, "quota_exceeded", "Quota exceeded for metric free_tier_requests, limit: 0", "billing turned on"],
+    ["an empty prepaid balance", 402, "payment_required", "Your credit balance is depleted.", "aistudio.google.com/billing"],
+    ["a safety block", 400, "image_safety", "Unable to show the generated image.", "Rephrase the prompt"],
+    ["a used up day", 429, "quota_exceeded", "You have exceeded your quota.", "resets at midnight"],
+    ["a restricted key", 403, "permission_denied", "Requests to this API are blocked.", "restrictions"],
+  ])("%s is explained", async (_, status, code, message, advice) => {
+    refuse(status, code, message);
+    const before = chat.google.asked().length;
+    expect(await make()).toMatchObject({ isError: true, text: expect.stringContaining(advice) });
+    expect(chat.google.asked().length - before).toBe(1);
   });
 
-  test("a safety block is explained", async () => {
-    refuse(400, "INVALID_ARGUMENT", "The request was blocked: PROHIBITED_CONTENT");
-    expect((await call(chat.client, "generate_image", { prompt: "…" })).text).toContain("Rephrase the prompt");
+  test("a problem that shows up after Google accepted the job is explained too", async () => {
+    chat.google.failures.push({ code: "prohibited_content", message: "The prompt could not be used." });
+    expect((await make()).text).toMatch(/The prompt could not be used\. Google's safety filter/);
+  });
+
+  test("when Google is busy, the same job is sent again", async () => {
+    BUSY_WAITS.fill(20);
+    refuse(503, "service_unavailable", "The model is overloaded.");
+    chat.google.failures.push({ code: "UNAVAILABLE", message: "The model is overloaded." }, { code: "RESOURCE_EXHAUSTED", message: "Too many requests per minute." });
+    const before = chat.google.asked().length;
+    expect((await make()).data.item.status).toBe("done");
+    expect(chat.google.asked().length - before).toBe(4);
   });
 
   test("a model that can't work in the background is asked again without it", async () => {

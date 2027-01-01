@@ -29,6 +29,11 @@ li { margin-bottom: 8px; }
 .asks li { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
 code { font: 15px/1.5 ui-monospace, monospace; }
 .command { display: block; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+table { width: 100%; margin: 0 0 14px; border-collapse: collapse; }
+th, td { padding: 9px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { width: 45%; padding-right: 16px; font-weight: 400; }
+.small { color: var(--soft); font-size: 15px; }
+ol + .small { margin-top: 14px; }
 footer { margin-top: 56px; color: var(--soft); font-size: 14px; }
 </style>
 </head>
@@ -61,7 +66,23 @@ footer { margin-top: 56px; color: var(--soft); font-size: 14px; }
 </ul>
 
 <h2>What it costs</h2>
-<p>Google charges what you make to your own Gemini key. Images, video and music need billing turned on for that key. This site adds nothing on top. The credits inside the Flow and Gemini apps are separate and aren't used here.</p>
+<p>Google charges what you make to your own Gemini key. This site adds nothing on top.</p>
+<table>
+  <tr><th scope="row">An image</th><td>$0.03 at 1K, $0.11 at 4K</td></tr>
+  <tr><th scope="row">An 8-second video</th><td>$0.56 at 720p, $0.19 at 360p</td></tr>
+  <tr><th scope="row">A song</th><td>$0.10</td></tr>
+  <tr><th scope="row">A minute of speech</th><td>$0.03</td></tr>
+</table>
+<p class="small">Prices from January 2027. See <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Google's current prices</a>. Images, video and music need billing turned on for the key.</p>
+
+<h2>If you have Google AI Pro</h2>
+<p>Your plan includes $10 a month for the Gemini API, and it works here. That's about 17 eight-second videos or 100 songs.</p>
+<ol>
+  <li>In <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer">Google AI Studio</a>, choose <b>Claim monthly credits</b>.</li>
+  <li>Set up billing when it asks. The first time, Google usually wants a $5 deposit.</li>
+  <li>Use the key from that project here.</li>
+</ol>
+<p class="small">The credits inside Flow and the Gemini app are separate. Google offers no way to use them outside its own apps.</p>
 
 <h2>Your key and your files</h2>
 <ul>

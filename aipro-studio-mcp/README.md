@@ -42,9 +42,21 @@ ChatGPT, Cursor and VS Code can connect with the same link.
 
 ## What it costs
 
-- **Google** charges what you make to your own key. Images, video and music need billing turned on for the key's project. See [Google's prices](https://ai.google.dev/gemini-api/docs/pricing) and [your spending](https://aistudio.google.com/spend).
-- **Flow, Gemini app and Flow Music credits aren't used.** Google offers no public way to spend them outside its own apps, so this server uses the same families of models through the Gemini API.
-- **Netlify** counts compute, traffic and deploys against the plan of the site's owner.
+Google charges what you make to your own key. Images, video and music need billing turned on for the key's project.
+
+| | Price in January 2027 |
+| --- | --- |
+| Image | $0.03 at 1K, $0.05 at 2K, $0.11 at 4K, $0.34 at 8K |
+| Video, per second | $0.02 at 360p, $0.07 at 720p, $0.10 at 1080p, $0.21 at 4K |
+| Song | $0.10 |
+| Speech, per minute | $0.03, or free with a free key |
+| Gemini answers | Free with a free key, within its limits |
+
+See [Google's current prices](https://ai.google.dev/gemini-api/docs/pricing) and [your spending](https://aistudio.google.com/spend). Netlify counts compute, traffic and deploys against the plan of the site's owner.
+
+**With Google AI Pro**, your plan [includes $10 a month](https://ai.google.dev/gemini-api/docs/google-ai-plans) for the Gemini API, and it works here. In [Google AI Studio](https://aistudio.google.com/), choose **Claim monthly credits**, set up billing (the first time, Google usually wants a $5 deposit), and connect with the key from that project.
+
+The credits inside Flow, Flow Music and the Gemini app are separate. Google offers no public way to use them outside its own apps, so this server reaches the same families of models through the Gemini API.
 
 ## Google Colab
 

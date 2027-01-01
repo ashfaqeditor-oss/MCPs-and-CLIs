@@ -117,6 +117,7 @@ async function signInPage(wanted: SignInRequest, problem?: string): Promise<Resp
         <button type="submit">Connect</button>
       </form>
       <p class="note">No key yet? <a href="${KEY_PAGE}" target="_blank" rel="noreferrer">Create one in Google AI Studio</a>. Images, video and music need billing turned on for the key.</p>
+      <p class="note">Have Google AI Pro? It includes $10 a month for this. Choose “Claim monthly credits” in AI Studio.</p>
       <p class="note">Google charges what you make to your key. The key is stored encrypted in ${name}'s sign-in, not on this site. Next you go back to ${escapeHtml(place)}.</p>`,
   });
 }

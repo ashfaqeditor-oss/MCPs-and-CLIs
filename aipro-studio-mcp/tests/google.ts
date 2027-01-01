@@ -32,6 +32,10 @@ export class FakeGoogle {
   polls = 0;
   /** False for models that can't work in the background. */
   background = true;
+  /** Problems for the next jobs to end with, after Google has accepted them. */
+  failures: { code: string; message: string }[] = [];
+  /** How many times a finished file says it isn't ready to download. */
+  processing = 0;
   /** One-off answers, used before the normal ones. */
   next: ((sent: Sent) => Reply | undefined)[] = [];
   samples: { image: Buffer; video: Buffer; audio: Buffer } = { image: SAMPLES.png, video: SAMPLES.mp4, audio: SAMPLES.mp3 };
@@ -40,7 +44,7 @@ export class FakeGoogle {
   machines: { name: string; runtimeSpec: object; connectionInfo: object }[] = [];
   machineFiles = new Map<string, Buffer>();
 
-  private interactions = new Map<string, { status: string; model: string; steps: Step[]; left: number }>();
+  private interactions = new Map<string, { failure?: object; model: string; steps: Step[]; left: number }>();
   private files = new Map<string, { bytes: Buffer; mime: string }>();
   private server: Server;
   private count = 0;
@@ -114,8 +118,10 @@ export class FakeGoogle {
       this.files.set(name, { bytes: Buffer.alloc(0), mime: String(headers["x-goog-upload-header-content-type"]) });
       return { status: 200, body: {}, headers: { "x-goog-upload-url": `${this.origin}/upload-here/${name}` } };
     }
-    const download = /^GET \/v1beta\/files\/(\w+):download$/.exec(route)?.[1];
-    if (download) return { status: 200, body: this.files.get(download)!.bytes };
+    const [, file, download] = /^GET \/v1beta\/files\/(\w+)(:download)?$/.exec(route) ?? [];
+    if (file && !this.files.has(file)) return error(404, "NOT_FOUND", "File not found.");
+    if (file && download) return this.processing > 0 ? error(400, "FAILED_PRECONDITION", "The file is not ready.") : { status: 200, body: this.files.get(file)!.bytes };
+    if (file) return { status: 200, body: { name: `files/${file}`, state: this.processing-- > 0 ? "PROCESSING" : "ACTIVE" } };
     if (route === "POST /v1beta/interactions") return this.create(body);
     const id = /^GET \/v1beta\/interactions\/(\w+)$/.exec(route)?.[1];
     if (id) return this.look(id);
@@ -123,20 +129,22 @@ export class FakeGoogle {
   }
 
   private create(body: any): Reply {
-    if (body.background && !this.background) return error(400, "INVALID_ARGUMENT", "background is not supported for this model.");
+    if (body.background && !this.background) return refusal(400, "invalid_request", "Request contains an invalid argument.");
     if (body.previous_interaction_id && !this.interactions.has(body.previous_interaction_id)) {
-      return error(404, "NOT_FOUND", "The previous interaction was not found.");
+      return refusal(404, "not_found", "The previous interaction was not found.");
     }
     const id = `int${++this.count}`;
-    this.interactions.set(id, { status: "in_progress", model: body.model, steps: this.make(body), left: body.background ? this.polls : 0 });
+    const failure = body.background ? this.failures.shift() : undefined;
+    this.interactions.set(id, { failure, model: body.model, steps: failure ? [] : this.make(body), left: body.background ? this.polls : 0 });
     const ready = this.look(id);
     return body.background && this.polls > 0 ? { status: 200, body: { id, status: "in_progress" } } : ready;
   }
 
   private look(id: string): Reply {
     const job = this.interactions.get(id);
-    if (!job) return error(404, "NOT_FOUND", "Interaction not found.");
+    if (!job) return refusal(404, "not_found", "Interaction not found.");
     if (job.left-- > 0) return { status: 200, body: { id, status: "in_progress" } };
+    if (job.failure) return { status: 200, body: { id, status: "failed", model: job.model, errors: [job.failure] } };
     return { status: 200, body: { id, status: "completed", model: job.model, steps: job.steps } };
   }
 
@@ -218,6 +226,10 @@ export class FakeGoogle {
   }
 }
 
+/** A problem as the Interactions API reports it. */
+export const refusal = (status: number, code: string, message: string): Reply => ({ status, body: { error: { code, message } } });
+
+/** A problem as Google's gateway and its older endpoints report it. */
 export function error(code: number, status: string, message: string, reason?: string): Reply {
   return { status: code, body: { error: { code, status, message, ...(reason && { details: [{ reason }] }) } } };
 }

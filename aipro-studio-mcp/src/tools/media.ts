@@ -62,7 +62,8 @@ export function addMediaTools(toolbox: Toolbox): void {
     title: "Make or edit an image",
     description:
       "Makes images with Google's Nano Banana, or edits pictures passed in `references`. " +
-      "Use it for photos, art, logos, posters with readable text, product shots and cut-outs. Charged to the person's Gemini key.",
+      "Use it for photos, art, logos, posters with readable text, product shots and cut-outs. " +
+      "Each picture costs about $0.03 at 1K, $0.05 at 2K, $0.11 at 4K and $0.34 at 8K.",
     viewer: true,
     input: z.object({
       prompt: prompt.describe("What to show. For an edit, say what to change and what to keep."),
@@ -72,7 +73,7 @@ export function addMediaTools(toolbox: Toolbox): void {
         .optional()
         .describe(`Pictures to edit, or to copy a person, product or style from, in the order the prompt mentions them. ${FILE_HELP}`),
       shape: z.enum(IMAGE_SHAPES).optional().describe("Width:height. Leave out to keep the shape of the first reference."),
-      size: z.enum(IMAGE_SIZES).default("1K").describe("Larger sizes cost more and take longer."),
+      size: z.enum(IMAGE_SIZES).default("1K").describe("Use 1K unless the person needs more."),
       count: z.number().int().min(1).max(4).default(1).describe("How many versions to make. Each one is charged."),
       transparent: z.boolean().default(false).describe("Leave the background out, for logos, stickers and cut-outs."),
       quality: z.enum(["fast", "standard", "best"]).optional().describe("How much the model plans first. Use best for text, diagrams and busy scenes."),
@@ -96,7 +97,8 @@ export function addMediaTools(toolbox: Toolbox): void {
 
   addTool(toolbox, "upscale_image", {
     title: "Upscale an image",
-    description: "Makes a picture larger and sharper without changing what it shows. For 8K, start from a picture that is at least 2K.",
+    description:
+      "Makes a picture larger and sharper without changing what it shows. For 8K, start from a picture that is at least 2K. Costs as much as a new picture of that size.",
     viewer: true,
     input: z.object({ image: reference.describe(FILE_HELP), size: z.enum(["2K", "4K", "8K"]).default("4K"), title }),
     async run({ image, size, title: name }) {
@@ -117,7 +119,7 @@ export function addMediaTools(toolbox: Toolbox): void {
     title: "Make a video",
     description:
       "Makes a video with sound using Google's Omni, the kind of model behind Flow. Starts from words alone, a first frame, a first and last frame, or reference pictures and clips. " +
-      "Takes one to five minutes and the player fills in by itself. Charged to the person's Gemini key, so say what you are about to make before making several.",
+      "Takes one to five minutes and the player fills in by itself. Costs about $0.07 a second at 720p, $0.02 at 360p, $0.10 at 1080p and $0.21 at 4K, so say the price before making several.",
     viewer: true,
     input: z.object({
       prompt: prompt.describe(
@@ -125,7 +127,7 @@ export function addMediaTools(toolbox: Toolbox): void {
       ),
       seconds: z.number().int().min(3).max(15).default(8).describe("Length. Up to 10 with a last frame."),
       shape: z.enum(VIDEO_SHAPES).default("16:9").describe("16:9 for landscape, 9:16 for phones, Reels, Shorts and TikTok."),
-      resolution: z.enum(VIDEO_SIZES).default("720p").describe("Higher costs more and takes longer."),
+      resolution: z.enum(VIDEO_SIZES).default("720p").describe("Use 720p unless the person needs more. 360p is good for trying out ideas."),
       first_frame: reference.optional().describe(`The picture the video starts from. ${FILE_HELP}`),
       last_frame: reference.optional().describe("The picture it ends on. Needs a first frame. Use the same picture for both to make a loop."),
       reference_images: z.array(reference).max(6).optional().describe("Pictures of people, products, places or styles to use. Say in the prompt what each is for."),
@@ -166,8 +168,8 @@ export function addMediaTools(toolbox: Toolbox): void {
   addTool(toolbox, "edit_video", {
     title: "Edit or extend a video",
     description:
-      "Changes a video, or adds 3 to 10 seconds to its end (30 seconds in total). Works best on videos made here. " +
-      "Uploaded clips can be up to 10 seconds, and Google doesn't allow editing them in Europe and some US states.",
+      "Changes a video of up to 15 seconds, or adds 3 to 10 seconds to its end, up to 30 seconds in total. Works best on videos made here: " +
+      "Google doesn't allow it for uploaded clips in Europe and some US states. Charged by the second, like a new video.",
     viewer: true,
     input: z.object({
       video: reference.describe(FILE_HELP),
@@ -186,6 +188,9 @@ export function addMediaTools(toolbox: Toolbox): void {
       const total = args.mode === "extend" && before?.seconds ? before.seconds + args.seconds : before?.seconds;
       if (args.mode === "extend" && total && total > 30) {
         throw new UserError(`That would make the video ${total} seconds long. Google's limit is 30.`, "Add fewer seconds, or start a new video from its last frame.");
+      }
+      if (args.mode === "edit" && total && total > 15) {
+        throw new UserError(`This video is ${total} seconds long. Google can edit up to 15.`, "Edit the shorter video it was made from, then extend that one again.");
       }
       const resolution = args.resolution ?? before?.settings.resolution;
       return make(caller, {
@@ -215,7 +220,7 @@ export function addMediaTools(toolbox: Toolbox): void {
     title: "Make a song",
     description:
       "Makes a full song or an instrumental with Google's Lyria, from about 45 seconds to 5 minutes, or changes a song made here. " +
-      "Takes one to three minutes. Charged to the person's Gemini key. Describe the style: naming a real artist is often refused.",
+      "Takes one to three minutes. Each song, and each change, costs $0.10. Describe the style: naming a real artist is often refused.",
     viewer: true,
     input: z.object({
       prompt: prompt.describe("Genre, mood, tempo, instruments and voice. For a change, say what to change and where, such as “from 0:40 to 0:55”."),
@@ -223,7 +228,7 @@ export function addMediaTools(toolbox: Toolbox): void {
       instrumental: z.boolean().default(false).describe("No singing."),
       seconds: z.number().int().min(15).max(300).optional().describe("Roughly how long it should be."),
       edit_of: reference.optional().describe("The mus_… ID of a song made here to change."),
-      reference: reference.optional().describe(`An instrumental track to follow, or a picture to turn into music. Tracks with singing are refused. ${FILE_HELP}`),
+      reference: reference.optional().describe(`An instrumental track to follow, or to remix, extend or add vocals to, or a picture to turn into music. Say which in the prompt. Tracks with singing are refused. ${FILE_HELP}`),
       format: z.enum(["mp3", "wav"]).default("mp3"),
       title,
       model: model.describe("Leave out for Lyria 4. lyria-3-clip-preview makes cheaper 30-second clips."),
@@ -255,7 +260,8 @@ export function addMediaTools(toolbox: Toolbox): void {
   const voices = Object.entries(VOICES).map(([name, sound]) => `${name} (${sound})`).join(", ");
   addTool(toolbox, "generate_speech", {
     title: "Turn text into speech",
-    description: "Reads text aloud, word for word, for voice-overs, or performs a dialogue between two speakers. Works in many languages.",
+    description:
+      "Reads text aloud, word for word, for voice-overs, or performs a dialogue between two speakers. Works in many languages. Costs about $0.03 a minute, or nothing with a free key.",
     viewer: true,
     input: z.object({
       text: z.string().max(20_000).optional().describe("Exactly what to say. Only <short pause>, <laugh>, <sigh>, <breath> and similar marks are acted out. Leave out for a dialogue."),

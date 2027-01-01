@@ -21,6 +21,11 @@ describe("video", () => {
     });
   });
 
+  test("a finished video that isn't ready to download yet is waited for", async () => {
+    chat.google.processing = 1;
+    expect((await chat.make("generate_video", { prompt: "Rain" })).data.item).toMatchObject({ status: "done", files: [{ kind: "video" }] });
+  });
+
   test("first and last frames are sent in order and explained to the model", async () => {
     const a = await chat.make("generate_image", { prompt: "Morning" });
     const b = await chat.make("generate_image", { prompt: "Evening" });
@@ -54,5 +59,7 @@ describe("video", () => {
     expect(chat.lastAsked()).toMatchObject({ input: [{ text: "Extend this video. A tram arrives." }], response_format: { duration: "10s" } });
     const tooLong = await call(chat.client, "edit_video", { video: longer.data.item.id, mode: "extend", prompt: "It leaves.", seconds: 8 });
     expect(tooLong).toMatchObject({ isError: true, text: expect.stringContaining("limit is 30") });
+    const edit = await call(chat.client, "edit_video", { video: longer.data.item.id, prompt: "Make it snow." });
+    expect(edit).toMatchObject({ isError: true, text: expect.stringContaining("edit up to 15") });
   });
 });

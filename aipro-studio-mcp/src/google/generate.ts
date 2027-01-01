@@ -9,8 +9,9 @@ import {
   downloadFile,
   getInteraction,
   GoogleError,
-  hintFor,
   type Interaction,
+  isBusy,
+  isUnexplained,
   isWorking,
   readFailure,
   readOutput,
@@ -22,7 +23,7 @@ const MB = 1024 * 1024;
 const INLINE_BYTES = 12 * MB;
 const LARGEST_RESULT = 400 * MB;
 /** Waits before trying again when Google is busy. */
-const BUSY_WAITS = [5_000, 15_000, 30_000, 60_000];
+export const BUSY_WAITS = [5_000, 15_000, 30_000, 60_000];
 
 interface Result {
   files: MediaFile[];
@@ -67,6 +68,13 @@ async function oneRun(
     });
 
   let interaction: Interaction;
+  const order = async () => {
+    // Recorded before it goes out: if this worker stops halfway, nobody can tell whether Google got it.
+    const started = await send(job, await attach(), tools, () => note({ sentAt: Date.now(), googleId: undefined }));
+    await note({ googleId: started.id });
+    return started;
+  };
+
   if (run.googleId) {
     interaction = { id: run.googleId, status: "in_progress" };
   } else if (run.sentAt) {
@@ -75,19 +83,23 @@ async function oneRun(
       "Google may have charged for it, so it wasn't sent a second time. Ask again to make a new one.",
     );
   } else {
-    const files = await attach();
-    interaction = await send(job, files, tools, () => note({ sentAt: Date.now() }));
-    await note({ googleId: interaction.id });
+    interaction = await order();
   }
 
-  for (let wait = 2_000; isWorking(interaction); wait = Math.min(wait + 500, 6_000)) {
-    await tools.pause(wait);
-    interaction = await poll(tools.key, interaction);
+  for (let busy = 0; ; busy++) {
+    for (let wait = 2_000; isWorking(interaction); wait = Math.min(wait + 500, 6_000)) {
+      await tools.pause(wait);
+      interaction = await poll(tools.key, interaction);
+    }
+    const failure = interaction.status === "failed" ? readFailure(interaction) : undefined;
+    if (!failure || !isBusy(failure) || busy === BUSY_WAITS.length) return collect(item, interaction, tools.key);
+    // In the background, Google accepts a job first and can turn out to be too busy for it later.
+    await tools.pause(BUSY_WAITS[busy]!);
+    interaction = await order();
   }
-  return collect(item, interaction, tools.key);
 }
 
-/** Asks Google to start. Retries only when Google is sure to have refused the request, so nothing is charged twice. */
+/** Asks Google to start. Sends again only after Google has refused the request, so nothing is charged twice. */
 async function send(job: GenerateJob, files: ContentPart[], tools: JobTools, beforeSending: () => Promise<unknown>): Promise<Interaction> {
   let background = true;
   let previous = job.continues?.googleId;
@@ -105,15 +117,15 @@ async function send(job: GenerateJob, files: ContentPart[], tools: JobTools, bef
       return await createInteraction(tools.key, body, background ? 120_000 : tools.timeLeft());
     } catch (error) {
       if (!(error instanceof GoogleError)) throw error;
-      if (background && error.status === 400 && /background/i.test(error.detail)) {
-        // This model can't work in the background, so wait for the answer instead.
+      if (isBusy(error) && busy < BUSY_WAITS.length) {
+        await tools.pause(BUSY_WAITS[busy++]!);
+      } else if (background && isUnexplained(error) && !isGone(error)) {
+        // Google doesn't list which models can work in the background. Perhaps this one can't, so wait for the answer instead.
         background = false;
-      } else if (previous && job.continues && isGone(error)) {
+      } else if (previous && job.continues && (isGone(error) || isUnexplained(error))) {
         // Google keeps generations for a limited time. Send our own copy of the file instead.
         previous = undefined;
         media = [...files, ...(await attachAll(tools.key, [job.continues.fallback]))];
-      } else if (isBusy(error) && busy < BUSY_WAITS.length) {
-        await tools.pause(BUSY_WAITS[busy++]!);
       } else {
         throw error;
       }
@@ -121,11 +133,8 @@ async function send(job: GenerateJob, files: ContentPart[], tools: JobTools, bef
   }
 }
 
-const isGone = (error: GoogleError): boolean =>
-  error.status === 404 || (error.status === 400 && /previous.?interaction|interaction.{0,40}(not found|expired|exist)/i.test(error.detail));
-
-const isBusy = (error: GoogleError): boolean =>
-  error.status === 503 || (error.status === 429 && !/limit: 0|free.?tier|per.?day|billing|spend/i.test(error.detail));
+const isGone = ({ status, detail }: GoogleError): boolean =>
+  status === 404 || (status === 400 && /previous.?interaction|interaction.{0,40}(not found|expired|exist)/i.test(detail));
 
 /** A failed check says nothing about the generation itself, so keep looking until the time is up. */
 async function poll(key: string, last: Interaction): Promise<Interaction> {
@@ -145,8 +154,8 @@ async function collect(item: Item, interaction: Interaction, key: string): Promi
 }
 
 function explainEmpty(item: Item, interaction: Interaction, text: string): UserError {
-  const reason = readFailure(interaction);
-  if (reason) return new UserError(`Google couldn't make this: ${reason}`, hintFor(0, "", reason));
+  const failure = readFailure(interaction);
+  if (failure) return new UserError(`Google couldn't make this: ${failure.detail}`, failure.hint);
   if (text) return new UserError(`Google answered with words instead: ${text.slice(0, 500)}`, "Rephrase the prompt and try again.");
   if (item.kind === "video" && item.from) {
     return new UserError(

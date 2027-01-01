@@ -12,11 +12,11 @@ import { addMediaTools } from "./tools/media.ts";
 
 const INSTRUCTIONS = `AI Pro Studio makes images, video, music and speech with Google's models, asks Gemini questions, and runs Python in Google Colab. Everything happens here in the chat; the person never has to open a Google app.
 
-- What you make is charged to the person's own Gemini key. Make one of each thing unless they ask for more, and never repeat a call because it is slow.
+- Google charges what you make to the person's own Gemini key. The prices in the tool descriptions are from January 2027. Make one of each thing unless they ask for more, and never repeat a call because it is slow.
 - Results appear in a player in the chat and are kept in a library. Refer to them by ID (img_…, vid_…, mus_…) to edit, extend or reuse them, for example an image as the first frame of a video.
 - Video and music take minutes. The tool returns at once and the player fills in by itself. Use get_generation when you need the finished file yourself.
 - Files attached to the chat can't be read from here. Use upload_media, or a public link.
-- If a tool says billing is needed, explain that the key's project needs it turned on in Google AI Studio.`;
+- If a tool says billing is needed, explain that the key's project needs it turned on in Google AI Studio. Google AI Pro includes $10 a month for this, which people claim there with “Claim monthly credits”. The credits inside the Flow and Gemini apps are separate and can't be used here.`;
 
 export async function handleMcp(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return preflight();

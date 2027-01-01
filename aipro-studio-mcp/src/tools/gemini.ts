@@ -4,15 +4,13 @@ import { readLinkWithKey } from "../colab/link.ts";
 import { UserError } from "../errors.ts";
 import {
   type ContentPart,
-  createInteraction,
   getInteraction,
-  GoogleError,
-  hintFor,
   type Interaction,
   isWorking,
   listModels,
   readFailure,
   readOutput,
+  startInteraction,
 } from "../google/gemini.ts";
 import { attachAll } from "../google/generate.ts";
 import { MODELS } from "../google/requests.ts";
@@ -38,7 +36,7 @@ export function addGeminiTools(toolbox: Toolbox, client: string): void {
     input: z.object({
       prompt: z.string().min(1).max(200_000).optional().describe("The question or task. Leave out only when collecting a late answer."),
       files: z.array(z.string().max(2000)).max(20).optional().describe("Library IDs, public https links, or YouTube links to look at."),
-      google_search: z.boolean().default(false).describe("Let Gemini search Google and cite its sources. Use it for anything recent."),
+      google_search: z.boolean().default(false).describe("Let Gemini search Google and cite its sources. Use it for anything recent. Needs a key with billing."),
       thinking: z.enum(["low", "medium", "high"]).optional().describe("How hard to think. Leave out for the model's own choice."),
       instructions: z.string().max(20_000).optional().describe("The role or rules Gemini should follow."),
       conversation: z.string().max(400).optional().describe("The `conversation` value from an earlier answer."),
@@ -56,14 +54,16 @@ export function addGeminiTools(toolbox: Toolbox, client: string): void {
       } else {
         if (!args.prompt) throw new UserError("Say what to ask.");
         const files = await Promise.all((args.files ?? []).map((file) => readable(file)));
-        interaction = await ask({
+        const question = {
           model: args.model ?? MODELS.chat,
           input: [...files, { type: "text", text: args.prompt }],
           ...(args.conversation && { previous_interaction_id: args.conversation }),
           ...(args.instructions && { system_instruction: args.instructions }),
           ...(args.google_search && { tools: [{ type: "google_search" }] }),
           ...(args.thinking && { generation_config: { thinking_level: args.thinking } }),
-        });
+        };
+        // In the background, long answers can outlast this request.
+        interaction = await startInteraction(caller.key, question, { background: WAIT_MS, direct: WAIT_MS });
       }
 
       const end = Date.now() + WAIT_MS;
@@ -78,8 +78,8 @@ export function addGeminiTools(toolbox: Toolbox, client: string): void {
 
       const { text, sources } = readOutput(interaction);
       if (!text) {
-        const reason = readFailure(interaction) ?? `no answer (${interaction.status})`;
-        throw new UserError(`Gemini didn't answer: ${reason}.`, hintFor(0, "", reason) ?? "Rephrase the question and try again.");
+        const failure = readFailure(interaction);
+        throw new UserError(`Gemini didn't answer: ${failure?.detail ?? `it stopped with the status ${interaction.status}`}`, failure?.hint ?? "Rephrase the question and try again.");
       }
       const list = sources.map(({ url, title }, i) => `${i + 1}. ${title ?? url}: ${url}`);
       const answer = [text, list.length && `Sources:\n${list.join("\n")}`].filter(Boolean).join("\n\n");
@@ -102,16 +102,6 @@ export function addGeminiTools(toolbox: Toolbox, client: string): void {
     }
     const [part] = await attachAll(caller.key, [input]);
     return part!;
-  }
-
-  /** Background mode lets long answers outlast this request. Models without it answer directly. */
-  async function ask(body: Record<string, unknown>): Promise<Interaction> {
-    try {
-      return await createInteraction(caller.key, { ...body, background: true }, WAIT_MS);
-    } catch (error) {
-      if (!(error instanceof GoogleError) || error.status !== 400 || !/background/i.test(error.detail)) throw error;
-      return createInteraction(caller.key, body, WAIT_MS);
-    }
   }
 
   addTool(toolbox, "list_models", {
@@ -150,7 +140,8 @@ export function addGeminiTools(toolbox: Toolbox, client: string): void {
           `Google Colab: ${colab ? `linked on ${new Date(colab.linkedAt).toISOString().slice(0, 10)}` : "not linked (use connect_colab)"}`,
           "",
           "Google charges generations to this key's project. Spending, limits and billing are in Google AI Studio: https://aistudio.google.com/",
-          "Google AI Pro's credits inside the Flow and Gemini apps are separate and aren't used here.",
+          "Google AI Pro includes $10 a month for this. Claim it in Google AI Studio with “Claim monthly credits”.",
+          "The credits inside the Flow and Gemini apps are separate and can't be used here.",
           "To change the key, disconnect this connector and connect it again. A different key starts a new library.",
         ].join("\n"),
       );
