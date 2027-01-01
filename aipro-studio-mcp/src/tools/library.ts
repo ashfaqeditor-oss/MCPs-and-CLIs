@@ -81,7 +81,8 @@ export function addLibraryTools(toolbox: Toolbox): void {
       const page = `${caller.origin}/upload/${await uploadTicket(caller.uid)}`;
       const note = [
         `Upload page, open for two hours: ${page}`,
-        `From a command line, for files up to 4 MB: curl -T "photo.jpg" "${page}/photo.jpg"`,
+        // Without a type, a file can arrive empty.
+        `From a command line, for files up to 4 MB: curl -T "photo.jpg" -H "Content-Type: application/octet-stream" "${page}/photo.jpg"`,
         "When the person says it's done, find the file with list_generations and kind upload.",
       ].join("\n");
       return { content: [{ type: "text", text: note }], structuredContent: { upload: { page }, note } };
