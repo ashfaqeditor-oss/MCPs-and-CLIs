@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="AI Pro Studio">
+  <rect width="256" height="256" rx="56" fill="#2f5d50"/>
+  <g fill="#f8f3e6">
+    <rect x="62" y="56" width="24" height="144" rx="12"/>
+    <rect x="100" y="76" width="24" height="104" rx="12"/>
+    <rect x="138" y="96" width="24" height="64" rx="12"/>
+    <rect x="176" y="116" width="24" height="24" rx="12"/>
+  </g>
+</svg>

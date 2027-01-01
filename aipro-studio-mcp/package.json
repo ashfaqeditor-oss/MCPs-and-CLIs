@@ -1,0 +1,32 @@
+{
+  "name": "aipro-studio-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Remote MCP server for making images, video, music, speech and text with the Gemini API, and running code in Google Colab, from any chat client.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build-viewer.mjs",
+    "check": "npm run build && tsc --noEmit",
+    "test": "npm run build && vitest run",
+    "dev": "npx netlify-cli dev --offline"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@netlify/blobs": "11.1.15",
+    "@netlify/functions": "7.1.1",
+    "undici": "7.30.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@netlify/edge-functions": "5.1.1",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
