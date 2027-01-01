@@ -44,11 +44,11 @@ async function setupPage(url: URL, code: string, again?: Again): Promise<Respons
   const outside = (path: string, text: string) => `<a href="${path.startsWith("https:") ? path : CONSOLE + path}" target="_blank" rel="noreferrer">${text}</a>`;
   const steps = `
     <ol class="steps">
-      <li><b>Get your credits.</b> In ${outside("https://aistudio.google.com/", "Google AI Studio")}, choose <b>Claim monthly credits</b>. Pick a project and set up billing.</li>
+      <li><b>Get your credits.</b> In ${outside("https://aistudio.google.com/", "Google AI Studio")}, choose <b>Claim monthly credits</b>. Pick a project and set up billing. The first time, Google usually asks for a $5 deposit.</li>
       <li><b>Turn on the API.</b> Open ${outside("/flows/enableapi?apiid=generativelanguage.googleapis.com", "this page")}, pick that project, then choose <b>Next</b> and <b>Enable</b>.</li>
       <li><b>Make the sign-in screen.</b> Open ${outside("/auth/overview", "this page")} and choose <b>Get started</b>. Type any app name and your email, choose <b>External</b>, agree to the policy, then choose <b>Create</b>.</li>
       <li><b>Publish it.</b> Open ${outside("/auth/audience", "this page")} and choose <b>Publish app</b>, then <b>Confirm</b>. Without this, Google signs you out every week.</li>
-      <li><b>Make the client.</b> Open ${outside("/auth/clients/create", "this page")} and choose <b>Web application</b>. Under <b>Authorized redirect URIs</b>, choose <b>Add URI</b> and paste this:
+      <li><b>Make the client.</b> Open ${outside("/auth/clients", "this page")}, choose <b>Create client</b>, then the type <b>Web application</b>. Under <b>Authorized redirect URIs</b>, choose <b>Add URI</b> and paste this:
         ${copyBox(callbackUrl(url.origin))}
         Then choose <b>Create</b>. Google shows a client ID and a client secret.</li>
       <li><b>Paste both here</b> and continue.</li>
