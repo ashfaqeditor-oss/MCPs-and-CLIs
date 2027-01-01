@@ -79,7 +79,8 @@ describe("adding files", () => {
     const box = await openBox();
     for (const [name, content, type] of [
       ["page.html", "<!doctype html><script>alert(1)</script>", "text/html"],
-      ["note.txt", "<svg onload=alert(1)>", "text/plain"],
+      ["photo.png", "<svg onload=alert(1)>", "image/png"],
+      ["song.mp3", "ID3\x04", "audio/mpeg"],
       ["app.exe", "MZ\0\0", "application/octet-stream"],
     ]) {
       const response = await fetch(`${box}/${name}`, { method: "PUT", body: content, headers: { "Content-Type": type! } });
@@ -115,7 +116,8 @@ describe("links from the web", () => {
 test("names and types are cleaned up", () => {
   expect(safeName("../../etc/pass wd.png", "image/png")).toBe("etc-pass-wd.png");
   expect(safeName("میرا ویڈیو.mov", "video/quicktime")).toBe("میرا-ویڈیو.mov");
-  expect(safeName("???", "audio/mpeg")).toBe("file.mp3");
-  expect(sniff(new Uint8Array(SAMPLES.mp3))).toBe("audio/mpeg");
+  expect(safeName("???", "video/mp4")).toBe("file.mp4");
+  expect(sniff(new Uint8Array(SAMPLES.mp4))).toBe("video/mp4");
+  expect(sniff(new TextEncoder().encode("\0\0\0\x18ftypM4A "))).toBeUndefined();
   expect(sniff(new TextEncoder().encode("hello"))).toBeUndefined();
 });

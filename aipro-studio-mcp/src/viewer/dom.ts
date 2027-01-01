@@ -21,9 +21,6 @@ const PATHS = {
   shrink: "M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01",
   play: "M8 5v14l11-7z",
-  music: "M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
-  speech: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
-  colab: "M8 8l-4 4 4 4M16 8l4 4-4 4",
   file: "M14 3H6v18h12V7zM14 3v4h4",
   back: "M15 5l-7 7 7 7",
 };

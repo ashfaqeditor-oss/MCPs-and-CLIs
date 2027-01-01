@@ -41,7 +41,6 @@ export async function uploadFile(link: string, file: File, onProgress: (done: nu
   const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
   const { upload, parts, partBytes } = (await post({
     name: file.name,
-    type: file.type,
     size: file.size,
     head: btoa(Array.from(head, (byte) => String.fromCharCode(byte)).join("")),
   })) as { upload: string; parts: number; partBytes: number };

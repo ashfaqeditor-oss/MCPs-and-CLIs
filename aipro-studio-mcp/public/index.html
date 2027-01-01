@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>AI Pro Studio</title>
-<meta name="description" content="Make images, video, music and speech with Google's models from your chat app.">
+<meta name="description" content="Make and edit videos and images with Google's models from your chat app.">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
 :root { color-scheme: light dark; --bg: #f6f5f2; --card: #fff; --text: #1d1c1a; --soft: #5f5c56; --line: #d9d6cf; --accent: #2f5d50; --on-accent: #fff; }
@@ -40,8 +40,8 @@ footer { margin-top: 56px; color: var(--soft); font-size: 14px; }
 <body>
 <main>
 <img src="/icon.svg" alt="" width="56" height="56">
-<h1>Google's image, video and music models, inside your chat</h1>
-<p class="lead">AI Pro Studio is a connector for Claude and other chat apps. Ask for a picture, a video, a song or a voice, and it appears in the conversation. You don't have to open Flow, Gemini or Colab.</p>
+<h1>Google's video and image models, inside your chat</h1>
+<p class="lead">AI Pro Studio is a connector for Claude and other chat apps. Ask for a video or a picture, and it appears in the conversation. You don't have to open Flow.</p>
 
 <div class="link">
   <code id="link">/mcp</code>
@@ -52,41 +52,41 @@ footer { margin-top: 56px; color: var(--soft); font-size: 14px; }
 <ol>
   <li>Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Connectors in Claude</a>. Choose <b>Add</b>, then <b>Add custom connector</b>.</li>
   <li>Paste the link above, choose <b>Continue</b>, then <b>Add</b>.</li>
-  <li>Choose <b>Connect</b> and paste your Gemini API key. You can <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">create one in Google AI Studio</a>.</li>
+  <li>Choose <b>Connect</b>, then <b>Continue with Google</b>.</li>
 </ol>
+<p class="small">The owner of this site sets it up first, once, with a private setup link. Only the owner's Google account can connect.</p>
 
 <h2>Then ask for something</h2>
 <ul class="asks">
   <li>Make an 8-second vertical video of a paper boat in a storm.</li>
+  <li>Turn my photo into a video with a slow zoom.</li>
+  <li>Make it snow in that video.</li>
+  <li>Add 8 more seconds to the end.</li>
   <li>Put my product photo on a clean white background.</li>
-  <li>Write a slow lo-fi song about rain.</li>
-  <li>Read this script aloud in a warm voice.</li>
-  <li>Ask Gemini to sum up this YouTube video.</li>
-  <li>Run this Python on a GPU in Colab.</li>
+  <li>Make a poster that says “Open on Sunday”.</li>
 </ul>
 
 <h2>What it costs</h2>
-<p>Google charges what you make to your own Gemini key. This site adds nothing on top.</p>
+<p>Google charges what you make to your own Google project. This site adds nothing on top.</p>
 <table>
+  <tr><th scope="row">An 8-second video</th><td>$0.56 at 720p, $0.18 at 360p</td></tr>
   <tr><th scope="row">An image</th><td>$0.03 at 1K, $0.11 at 4K</td></tr>
-  <tr><th scope="row">An 8-second video</th><td>$0.56 at 720p, $0.19 at 360p</td></tr>
-  <tr><th scope="row">A song</th><td>$0.10</td></tr>
-  <tr><th scope="row">A minute of speech</th><td>$0.03</td></tr>
 </table>
-<p class="small">Prices from January 2027. See <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Google's current prices</a>. Images, video and music need billing turned on for the key.</p>
+<p class="small">Prices from January 2027. See <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Google's current prices</a>.</p>
 
 <h2>If you have Google AI Pro</h2>
-<p>Your plan includes $10 a month for the Gemini API, and it works here. That's about 17 eight-second videos or 100 songs.</p>
+<p>Your plan includes $10 a month for this. That's about 17 eight-second videos.</p>
 <ol>
   <li>In <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer">Google AI Studio</a>, choose <b>Claim monthly credits</b>.</li>
+  <li>Pick the project that this site was set up with.</li>
   <li>Set up billing when it asks. The first time, Google usually wants a $5 deposit.</li>
-  <li>Use the key from that project here.</li>
 </ol>
-<p class="small">The credits inside Flow and the Gemini app are separate. Google offers no way to use them outside its own apps.</p>
+<p class="small">The credits inside Flow are separate. Google offers no way to use them outside Flow.</p>
 
-<h2>Your key and your files</h2>
+<h2>Your account and your files</h2>
 <ul>
-  <li>Your key is kept encrypted in your chat app's sign-in. This site doesn't keep a copy.</li>
+  <li>Your Google sign-in is kept encrypted in your chat app's connection. This site doesn't keep a copy.</li>
+  <li>To end the access, remove the app in <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">your Google account</a>.</li>
   <li>What you make stays in your library here until you delete it.</li>
   <li>Anyone who has the link to a file can open it, so share links with care.</li>
 </ul>

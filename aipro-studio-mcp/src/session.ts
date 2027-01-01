@@ -1,13 +1,15 @@
-import { fingerprint, hex, inSeconds, seal, sha256, unseal, randomBytes, toBase64Url, utf8 } from "./crypto.ts";
+import { fingerprint, hex, inSeconds, randomBytes, seal, sha256, toBase64Url, unseal, utf8 } from "./crypto.ts";
 import { randomChars } from "./ids.ts";
 import { loginStore } from "./stores.ts";
 
 /** Who is calling. It lives, encrypted, inside the access token and is never written to storage. */
 export interface Session {
-  /** Owns the library. Derived from the API key, so the same key sees the same library in every app. */
+  /** Owns the library. Made from the Google account, so the same account sees the same library in every app. */
   uid: string;
-  /** The person's own Gemini API key. */
-  key: string;
+  /** The address of the Google account, to show which one is connected. */
+  email: string;
+  /** Gets access to Google for this person. Google ends it when they remove the app from their account. */
+  refreshToken: string;
   /** This connection. */
   gid: string;
   /** The app that connected, such as "Claude", and its OAuth client ID. */
@@ -48,8 +50,8 @@ const REPEAT_MS = 24 * 60 * 60 * 1000;
 const ACCESS_PREFIX = "aps_a_";
 const REFRESH_PREFIX = "aps_r_";
 
-export async function userIdFor(key: string): Promise<string> {
-  return `u_${hex(await fingerprint("user", key)).slice(0, 32)}`;
+export async function userIdFor(googleAccount: string): Promise<string> {
+  return `u_${hex(await fingerprint("user", googleAccount)).slice(0, 32)}`;
 }
 
 // ---------------------------------------------------------------- one-time codes
@@ -99,11 +101,11 @@ export async function startConnection(session: Omit<Session, "gid">): Promise<To
 }
 
 /** Swaps a refresh token for new tokens. Returns null when the person has to connect again. */
-export async function refreshConnection(refreshToken: string, fromClient?: string): Promise<Tokens | null> {
-  const opened = await openToken<Session & { step: number }>(REFRESH_PREFIX, "refresh", refreshToken);
+export async function refreshConnection(token: string, fromClient?: string): Promise<Tokens | null> {
+  const opened = await openToken<Session & { step: number }>(REFRESH_PREFIX, "refresh", token);
   if (!opened || (fromClient && fromClient !== opened.clientId)) return null;
-  const { step, uid, key, gid, client, clientId } = opened;
-  const session: Session = { uid, key, gid, client, clientId };
+  const { step, uid, email, refreshToken, gid, client, clientId } = opened;
+  const session: Session = { uid, email, refreshToken, gid, client, clientId };
   const store = loginStore();
 
   for (let attempt = 0; attempt < 3; attempt++) {

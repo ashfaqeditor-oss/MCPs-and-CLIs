@@ -16,7 +16,7 @@ html { background: var(--color-background-primary, transparent); }
 body { margin: 0; }
 body { padding: 12px; color: var(--text); font: var(--font-text-md-size, 16px) / 1.45 var(--font-sans, system-ui, sans-serif); }
 main { display: grid; gap: 10px; min-width: 0; }
-h1, p, ul, pre { margin: 0; }
+h1, p, ul { margin: 0; }
 h1 { font-size: inherit; font-weight: var(--font-weight-semibold, 600); overflow-wrap: anywhere; }
 .soft { color: var(--soft); }
 .small { font-size: var(--font-text-sm-size, 14px); }
@@ -28,10 +28,8 @@ svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; s
 .stage { position: relative; display: grid; place-items: center; overflow: hidden; border-radius: var(--round); background: var(--surface); }
 .stage img { display: block; max-width: 100%; max-height: 520px; }
 .stage video { display: block; width: 100%; max-height: 520px; background: #000; }
-.sound audio { display: block; width: 100%; min-height: 54px; }
 
 .waiting { width: 100%; max-height: 420px; padding: 16px; text-align: center; animation: breathe 2.4s ease-in-out infinite alternate; }
-.waiting.low { min-height: 112px; }
 .waiting > div { display: grid; gap: 2px; align-self: end; }
 .waiting .soft { font-size: var(--font-text-sm-size, 14px); }
 .clock { align-self: start; margin-top: 6px; color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -60,9 +58,6 @@ button.expand:hover { background: rgb(0 0 0 / .75); }
 .thumb { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 4px; overflow: hidden; border-radius: var(--round); background: var(--surface); color: var(--soft); }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-pre { padding: 12px; border-radius: var(--round); background: var(--surface); font: 13px / 1.5 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
-summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
-.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; overflow-wrap: anywhere; }
 
 .drop { display: grid; place-items: center; gap: 2px; padding: 28px 16px; border: 2px dashed var(--line); border-radius: var(--round); text-align: center; cursor: pointer; }

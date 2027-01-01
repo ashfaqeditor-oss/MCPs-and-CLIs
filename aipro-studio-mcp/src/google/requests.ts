@@ -1,33 +1,13 @@
 import { UserError } from "../errors.ts";
-import type { GenerateJob, JobInput } from "../library.ts";
+import type { Job, JobInput } from "../library.ts";
 import type { ContentPart } from "./gemini.ts";
 
-export const MODELS = {
-  chat: "gemini-helium",
-  image: "gemini-nano-banana-3",
-  video: "gemini-omni-1.2-flash",
-  music: "lyria-4",
-  musicFromImage: "lyria-3.5",
-  speech: "gemini-3.8-flash-tts",
-} as const;
+export const MODELS = { image: "gemini-nano-banana-3", video: "gemini-omni-1.2-flash" } as const;
 
 export const IMAGE_SHAPES = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1"] as const;
 export const IMAGE_SIZES = ["1K", "2K", "4K", "8K"] as const;
 export const VIDEO_SHAPES = ["16:9", "9:16"] as const;
 export const VIDEO_SIZES = ["360p", "720p", "1080p", "4k"] as const;
-
-/** The voices Google names in its own guides. Any other prebuilt voice name works too. */
-export const VOICES: Record<string, string> = {
-  Kore: "firm",
-  Puck: "upbeat",
-  Charon: "informative",
-  Aoede: "breezy",
-  Fenrir: "excitable",
-  Algenib: "gravelly",
-  Gacrux: "mature",
-  Sulafat: "warm",
-  Enceladus: "breathy",
-};
 
 const text = (value: string): ContentPart => ({ type: "text", text: value });
 
@@ -51,11 +31,10 @@ export interface ImageRequest {
 
 const THINKING = { fast: "minimal", standard: "medium", best: "high" };
 
-export function imageJob(request: ImageRequest): GenerateJob {
+export function imageJob(request: ImageRequest): Job {
   limit(request.references, 14, "reference images");
   if (request.transparent && request.format !== "png") throw new UserError("A transparent background needs the PNG format.");
   return {
-    type: "generate",
     inputs: request.references,
     runs: Array.from({ length: request.count }, () => ({})),
     body: {
@@ -74,9 +53,8 @@ export function imageJob(request: ImageRequest): GenerateJob {
 }
 
 /** Upscaling takes only the image: Google rejects a prompt or a shape here. */
-export function upscaleJob(request: { image: JobInput; size: string; model: string }): GenerateJob {
+export function upscaleJob(request: { image: JobInput; size: string; model: string }): Job {
   return {
-    type: "generate",
     inputs: [request.image],
     runs: [{}],
     body: {
@@ -102,7 +80,7 @@ export interface VideoRequest {
   videos: JobInput[];
 }
 
-export function videoJob(request: VideoRequest): GenerateJob {
+export function videoJob(request: VideoRequest): Job {
   const { firstFrame, lastFrame, images, videos, seconds } = request;
   if (lastFrame && !firstFrame) throw new UserError("A last frame only works together with a first frame.");
   if (lastFrame && seconds > 10) throw new UserError("A video with a first and a last frame can be up to 10 seconds long.");
@@ -110,7 +88,6 @@ export function videoJob(request: VideoRequest): GenerateJob {
   if (videos.length > 1 && seconds > 10) throw new UserError("Videos longer than 10 seconds can use only one reference video.");
   limit(videos, 3, "reference videos");
   return {
-    type: "generate",
     inputs: [firstFrame, lastFrame, ...images, ...videos].filter((input): input is JobInput => input !== undefined),
     runs: [{}],
     body: {
@@ -150,13 +127,12 @@ export interface VideoEditRequest {
   resolution?: string;
 }
 
-export function videoEditJob(request: VideoEditRequest): GenerateJob {
+export function videoEditJob(request: VideoEditRequest): Job {
   limit(request.images, 6, "reference images");
   const { mode, prompt, source, googleId, images } = request;
   const extending = mode === "extend";
   const words = extending && !/\b(extend|continu\w*|keep going)\b/i.test(prompt) ? `Extend this video. ${prompt}`.trim() : prompt;
   return {
-    type: "generate",
     inputs: googleId ? images : [...images, source],
     ...(googleId && { continues: { googleId, fallback: source } }),
     runs: [{}],
@@ -169,79 +145,6 @@ export function videoEditJob(request: VideoEditRequest): GenerateJob {
         ...(request.shape && { aspect_ratio: request.shape }),
         ...(extending && { duration: `${request.seconds ?? 10}s` }),
         ...(request.resolution && { resolution: request.resolution }),
-      },
-    },
-  };
-}
-
-// ---------------------------------------------------------------- music and speech
-
-export interface MusicRequest {
-  prompt: string;
-  model: string;
-  lyrics?: string;
-  instrumental: boolean;
-  seconds?: number;
-  format: "mp3" | "wav";
-  references: JobInput[];
-  edits?: { source: JobInput; googleId: string };
-}
-
-export function musicJob(request: MusicRequest): GenerateJob {
-  if (request.instrumental && request.lyrics) throw new UserError("Choose either lyrics or an instrumental, not both.");
-  const words = [
-    request.prompt,
-    request.seconds && `Length: about ${request.seconds} seconds.`,
-    request.instrumental && "Instrumental only, no vocals.",
-    request.lyrics && `Sing exactly these lyrics:\n${request.lyrics}`,
-  ];
-  return {
-    type: "generate",
-    inputs: request.references,
-    ...(request.edits && { continues: { googleId: request.edits.googleId, fallback: request.edits.source } }),
-    runs: [{}],
-    body: {
-      model: request.model,
-      input: [text(words.filter(Boolean).join("\n\n"))],
-      ...(request.format === "wav" && { response_format: { type: "audio", mime_type: "audio/wav" } }),
-    },
-  };
-}
-
-export interface Line {
-  speaker?: string;
-  text: string;
-  style?: string;
-}
-
-export interface SpeechRequest {
-  lines: Line[];
-  voices: { voice: string; speaker?: string }[];
-  language?: string;
-  model: string;
-}
-
-/** The model reads the text word for word, so who speaks and how goes in notes beside it. */
-export function speechJob(request: SpeechRequest): GenerateJob {
-  const names = new Set(request.voices.map(({ speaker }) => speaker));
-  for (const { speaker } of request.lines) {
-    if (!names.has(speaker)) throw new UserError(`No voice was chosen for the speaker "${speaker}".`);
-  }
-  return {
-    type: "generate",
-    inputs: [],
-    runs: [{}],
-    body: {
-      model: request.model,
-      input: request.lines.map(({ speaker, style, text: words }) => ({
-        ...text(words),
-        ...((speaker || style) && {
-          annotations: [{ type: "speech_metadata", ...(speaker && { speaker }), ...(style && { style }) }],
-        }),
-      })),
-      response_format: { type: "audio" },
-      generation_config: {
-        speech_config: request.voices.map((voice) => ({ ...voice, ...(request.language && { language: request.language }) })),
       },
     },
   };

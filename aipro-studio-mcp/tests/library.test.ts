@@ -1,12 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { openChat } from "./chat.ts";
-import { call, connect } from "./sign-in.ts";
+import { STRANGER } from "./google.ts";
+import { call, connectAs } from "./sign-in.ts";
 
 const chat = openChat();
 
 describe("the library", () => {
   test("pages through everything, newest first", async () => {
-    const other = await connect(chat.site, "good-key-paging-AAAAAAAAAAAAAAA");
+    const other = await connectAs(chat.site, { sub: "3003", email: "paging@example.com" });
     for (const prompt of ["One", "Two", "Three"]) await call(other, "generate_image", { prompt });
     const first = await call(other, "list_generations", { limit: 2 });
     expect(first.data.items.map((item: { title: string }) => item.title)).toEqual(["Three", "Two"]);
@@ -18,7 +19,7 @@ describe("the library", () => {
 
   test("nobody else can open, use or delete someone's work", async () => {
     const { data } = await chat.make("generate_image", { prompt: "Private" });
-    const stranger = await connect(chat.site, "good-key-stranger-AAAAAAAAAAAAA");
+    const stranger = await connectAs(chat.site, STRANGER);
     for (const [tool, args] of [
       ["get_generation", { id: data.item.id }],
       ["delete_generation", { id: data.item.id }],
@@ -35,10 +36,10 @@ describe("the library", () => {
   });
 
   test("the wrong kind of file is refused before anything is charged", async () => {
-    const song = await chat.make("generate_music", { prompt: "Drums" });
+    const clip = await chat.make("generate_video", { prompt: "Drums" });
     const before = chat.google.asked().length;
-    const answer = await call(chat.client, "generate_video", { prompt: "Dance", first_frame: song.data.item.id });
-    expect(answer).toMatchObject({ isError: true, text: expect.stringContaining("is an audio file, but this needs an image") });
+    const answer = await call(chat.client, "generate_video", { prompt: "Dance", first_frame: clip.data.item.id });
+    expect(answer).toMatchObject({ isError: true, text: expect.stringContaining("is a video, but this needs an image") });
     expect(chat.google.asked().length).toBe(before);
   });
 });

@@ -56,9 +56,9 @@ export async function launch(caller: Caller, item: Item): Promise<Item> {
   return item;
 }
 
-async function wake({ origin, uid, key }: Caller, item: Item): Promise<void> {
+async function wake({ origin, uid, refreshToken }: Caller, item: Item): Promise<void> {
   try {
-    await startWorker(origin, { uid, key, id: item.id });
+    await startWorker(origin, { uid, refreshToken, id: item.id });
   } catch (error) {
     console.error("Could not start the worker:", error);
     await updateItem(uid, item.id, (current) =>
@@ -81,15 +81,10 @@ export async function follow(caller: Caller, id: string, seconds: number): Promi
   return item;
 }
 
-const TAKES: Partial<Record<Item["kind"], string>> = {
-  video: "Videos usually take one to five minutes.",
-  music: "Songs usually take one to three minutes.",
-};
-
 /** Turns an item into a tool result: words for the model, data for the player, and small pictures the model can look at. */
 export async function itemResult({ origin }: Caller, item: Item): Promise<CallToolResult> {
   const view = viewItem(origin, item);
-  const pictures = item.kind === "image" || item.kind === "colab" ? await smallPictures(origin, item) : [];
+  const pictures = item.kind === "image" ? await smallPictures(origin, item) : [];
   const note = describe(view);
   return {
     isError: item.status === "failed",
@@ -102,7 +97,7 @@ function describe(view: ItemView): string {
   const { id, status, files, text, error } = view;
   if (status === "queued" || status === "working") {
     return [
-      `${id} is being made. ${TAKES[view.kind] ?? "It should be ready soon."}`,
+      `${id} is being made. ${view.kind === "video" ? "Videos usually take one to five minutes." : "It should be ready soon."}`,
       "The player in the chat updates by itself, so don't start it again: that would be charged twice.",
       `To get the finished file, call get_generation with id "${id}".`,
     ].join(" ");
@@ -111,7 +106,7 @@ function describe(view: ItemView): string {
     status === "failed" ? `${id} failed: ${error ? explain(error) : "no reason given"}` : `${id} is ready.`,
     ...files.map((file, i) => `${files.length > 1 ? `${id}#${i + 1}` : file.name}: ${file.url}`),
   ];
-  if (text) lines.push("", text.length > 20_000 ? `${text.slice(0, 20_000)}\n… the rest is in the library.` : text);
+  if (text) lines.push("", text);
   if (files.length) lines.push("", "The player in the chat shows this. If the person's app has no player, give them the link. Anyone with the link can open it.");
   return lines.join("\n");
 }

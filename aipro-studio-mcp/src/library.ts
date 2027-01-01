@@ -5,11 +5,11 @@ import { newestFirstKey } from "./ids.ts";
 import type { MediaFile } from "./media.ts";
 import { libraryStore } from "./stores.ts";
 
-export type ItemKind = "image" | "video" | "music" | "speech" | "upload" | "colab";
+export type ItemKind = "image" | "video" | "upload";
 
 export type Status = "queued" | "working" | "done" | "failed";
 
-/** One entry in someone's library: a generation, an upload or a notebook run. */
+/** One entry in someone's library: a generation or an upload. */
 export interface Item {
   id: string;
   kind: ItemKind;
@@ -23,7 +23,7 @@ export interface Item {
   createdAt: number;
   updatedAt: number;
   files: MediaFile[];
-  /** Lyrics, notes from the model, or notebook output. */
+  /** Notes from the model. */
   text?: string;
   error?: { message: string; hint?: string };
   /** The item this one edits, extends or upscales. */
@@ -40,10 +40,7 @@ export interface Item {
 
 export const isFinished = (item: Item): boolean => item.status === "done" || item.status === "failed";
 
-export type Job = GenerateJob | ColabJob;
-
-export interface GenerateJob {
-  type: "generate";
+export interface Job {
   /** The request for Google. `input` holds the text; the files below are put in front of it. */
   body: { model: string; input: ContentPart[] } & Record<string, unknown>;
   /** Files to attach, in the order the prompt refers to them. */
@@ -66,34 +63,8 @@ export interface JobInput {
   as: MediaKind;
 }
 
-export interface ColabJob {
-  type: "colab";
-  code: string;
-  /** "NONE" for a plain machine, or a GPU or TPU name. Empty when any running machine will do. */
-  accelerator?: string;
-  /** Python state is shared between runs in the same session. */
-  session: string;
-  inputs: { file: MediaFile; path: string }[];
-  /** Paths or patterns to copy back when the code has finished. */
-  outputs: string[];
-  /** Fixed IDs let a second worker rejoin the same machine and the same run instead of starting over. */
-  requestId: string;
-  executionId: string;
-  runtime?: string;
-  prepared?: boolean;
-}
-
-const PREFIX: Record<ItemKind, string> = {
-  image: "img",
-  video: "vid",
-  music: "mus",
-  speech: "voc",
-  upload: "upl",
-  colab: "run",
-};
-const KINDS = Object.fromEntries(Object.entries(PREFIX).map(([kind, prefix]) => [prefix, kind])) as Record<string, ItemKind>;
-
-const ID = /^(img|vid|mus|voc|upl|run)_([0-9a-z]{14})$/;
+const PREFIX: Record<ItemKind, string> = { image: "img", video: "vid", upload: "upl" };
+const ID = /^(img|vid|upl)_([0-9a-z]{14})$/;
 
 export const isItemId = (text: string): boolean => ID.test(text);
 
@@ -160,5 +131,3 @@ export async function listItems(
   const more = start >= 0 && start + options.limit < keys.length;
   return { items, total: keys.length, next: more ? items.at(-1)?.id : undefined };
 }
-
-export const kindOfId = (id: string): ItemKind | undefined => KINDS[id.slice(0, 3)];

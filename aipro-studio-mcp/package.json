@@ -1,9 +1,9 @@
 {
   "name": "aipro-studio-mcp",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Remote MCP server for making images, video, music, speech and text with the Gemini API, and running code in Google Colab, from any chat client.",
+  "description": "Remote MCP server for making and editing videos and images with Google's models from any chat app, signed in with a Google account.",
   "engines": {
     "node": ">=22"
   },

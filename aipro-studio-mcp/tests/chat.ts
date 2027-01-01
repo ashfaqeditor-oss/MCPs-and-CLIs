@@ -1,7 +1,7 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import type { FakeGoogle } from "./google.ts";
-import { type Answer, call, connect } from "./sign-in.ts";
+import { type Answer, call, connect, setUp } from "./sign-in.ts";
 import { Site } from "./site.ts";
 
 export interface Chat {
@@ -29,6 +29,7 @@ export function openChat(): Chat {
   };
   beforeAll(async () => {
     await site.start();
+    await setUp();
     chat.client = await connect(site);
   });
   afterAll(() => site.stop());

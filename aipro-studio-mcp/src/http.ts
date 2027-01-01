@@ -1,4 +1,4 @@
-// None of these endpoints use cookies, so letting any origin read them gives nothing away.
+// For the endpoints that chat apps call. None of them use cookies, so letting any origin read them gives nothing away.
 export const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -13,6 +13,8 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 }
 
 export const preflight = (): Response => new Response(null, { status: 204, headers: CORS });
+
+export const readForm = async (request: Request): Promise<URLSearchParams> => new URLSearchParams(await request.text());
 
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);

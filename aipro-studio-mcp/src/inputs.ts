@@ -1,6 +1,6 @@
 import { UserError } from "./errors.ts";
 import { fetchPublic } from "./fetch-public.ts";
-import { cleanMime, kindOf, type MediaKind, safeName, sniff } from "./filetypes.ts";
+import { kindOf, type MediaKind, safeName, sniff } from "./filetypes.ts";
 import { createItem, isItemId, type Item, type JobInput, newItem, readItem } from "./library.ts";
 import { MEDIA_ID, type MediaFile, saveMedia } from "./media.ts";
 import type { PartInfo } from "./parts.ts";
@@ -11,7 +11,7 @@ const LINK_LIMIT = 100 * MB;
 
 export interface Caller {
   uid: string;
-  key: string;
+  refreshToken: string;
   /** This site's address, such as https://example.netlify.app. */
   origin: string;
 }
@@ -21,7 +21,7 @@ export interface Resolved extends JobInput {
   item?: Item;
 }
 
-const KIND_WORDS: Record<MediaKind, string> = { image: "an image", video: "a video", audio: "an audio file", document: "a document" };
+const KIND_WORDS: Record<MediaKind, string> = { image: "an image", video: "a video", file: "another kind of file" };
 
 /**
  * Finds the file someone means. It can be a library ID ("img_…", or "img_…#2" for the second
@@ -58,14 +58,14 @@ async function find(caller: Caller, reference: string): Promise<{ file: MediaFil
     return { file: { id: mediaId, mime, size, name } };
   }
 
-  const { bytes, mime, name } = await fetchPublic(reference, LINK_LIMIT);
-  const item = await addUpload(caller.uid, bytes, mime, name);
+  const { bytes, name } = await fetchPublic(reference, LINK_LIMIT);
+  const item = await addUpload(caller.uid, bytes, name);
   return { file: item.files[0]!, item };
 }
 
 /** Adds a file to the library. Its type comes from its contents, not from what the sender says. */
-export async function addUpload(uid: string, bytes: Uint8Array<ArrayBuffer>, claimed: string, name: string): Promise<Item> {
-  const mime = checkType(bytes, claimed);
+export async function addUpload(uid: string, bytes: Uint8Array<ArrayBuffer>, name: string): Promise<Item> {
+  const mime = checkType(bytes);
   return addUploaded(uid, await saveMedia(bytes, mime, safeName(name, mime)));
 }
 
@@ -75,12 +75,9 @@ export async function addUploaded(uid: string, file: MediaFile): Promise<Item> {
   return item;
 }
 
-export function checkType(start: Uint8Array, claimed: string): string {
-  const real = sniff(start);
-  if (real) return real;
-  const mime = cleanMime(claimed);
-  // Text has no signature, so accept it only when it really is text.
-  const isText = ["text/plain", "text/csv", "application/json"].includes(mime) && !start.subarray(0, 4096).includes(0);
-  if (isText && !/^\s*<(!doctype|html|svg|script|\?xml)/i.test(Buffer.from(start.subarray(0, 300)).toString("utf8"))) return mime;
-  throw new UserError("That file type isn't supported.", "Use PNG, JPEG, WebP, GIF, HEIC, MP4, MOV, WebM, MP3, WAV, M4A, OGG, FLAC, PDF, CSV or text.");
+/** Tells a file's type from its first bytes, and refuses everything but pictures and video. */
+export function checkType(start: Uint8Array): string {
+  const mime = sniff(start);
+  if (!mime) throw new UserError("That file type isn't supported.", "Use a PNG, JPEG, WebP, GIF or HEIC picture, or an MP4, MOV or WebM video.");
+  return mime;
 }

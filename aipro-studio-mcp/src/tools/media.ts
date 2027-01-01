@@ -5,28 +5,25 @@ import {
   IMAGE_SIZES,
   imageJob,
   MODELS,
-  musicJob,
-  speechJob,
   upscaleJob,
   VIDEO_SHAPES,
   VIDEO_SIZES,
   videoEditJob,
   videoJob,
-  VOICES,
 } from "../google/requests.ts";
 import { type Caller, resolveInput, resolveInputs } from "../inputs.ts";
-import { type GenerateJob, type Item, type ItemKind, newItem } from "../library.ts";
+import { type Item, type ItemKind, type Job, newItem } from "../library.ts";
 import { addTool, follow, itemResult, launch, titleFrom, type Toolbox } from "./common.ts";
 
 const reference = z.string().min(1).max(2000);
 const FILE_HELP = "A library ID such as img_…, or a public https link.";
 const title = z.string().max(80).optional().describe("A short name for the library and the file.");
-const model = z.string().max(100).optional();
+const model = z.string().max(100).optional().describe("Leave out. Only for when the person names another Google model ID.");
 const prompt = z.string().min(1).max(20_000);
 
 /** How long to hold the call open. Netlify ends a request after 60 seconds. */
 const SHORT_WAIT = 40;
-/** Long enough to catch a refused key or prompt, short enough to keep the chat moving. */
+/** Long enough to catch a refused prompt, short enough to keep the chat moving. */
 const QUICK_LOOK = 6;
 
 interface Order {
@@ -34,7 +31,7 @@ interface Order {
   prompt: string;
   title?: string;
   settings: Record<string, string | undefined | false>;
-  job: GenerateJob;
+  job: Job;
   from?: string;
   seconds?: number;
   wait: number;
@@ -79,7 +76,7 @@ export function addMediaTools(toolbox: Toolbox): void {
       quality: z.enum(["fast", "standard", "best"]).optional().describe("How much the model plans first. Use best for text, diagrams and busy scenes."),
       format: z.enum(["png", "jpeg"]).default("png"),
       title,
-      model: model.describe("Leave out for Nano Banana 3. list_models shows the others."),
+      model,
     }),
     async run(args) {
       const references = await resolveInputs(caller, args.references, ["image"]);
@@ -118,7 +115,7 @@ export function addMediaTools(toolbox: Toolbox): void {
   addTool(toolbox, "generate_video", {
     title: "Make a video",
     description:
-      "Makes a video with sound using Google's Omni, the kind of model behind Flow. Starts from words alone, a first frame, a first and last frame, or reference pictures and clips. " +
+      "Makes a video with sound with Google's Gemini Omni. Starts from words alone, a first frame, a first and last frame, or reference pictures and clips. " +
       "Takes one to five minutes and the player fills in by itself. Costs about $0.07 a second at 720p, $0.02 at 360p, $0.10 at 1080p and $0.21 at 4K, so say the price before making several.",
     viewer: true,
     input: z.object({
@@ -133,7 +130,7 @@ export function addMediaTools(toolbox: Toolbox): void {
       reference_images: z.array(reference).max(6).optional().describe("Pictures of people, products, places or styles to use. Say in the prompt what each is for."),
       reference_videos: z.array(reference).max(3).optional().describe("Short clips to copy movement or camera work from. About 3 seconds each works best."),
       title,
-      model: model.describe("Leave out for Gemini Omni. list_models shows the others."),
+      model,
     }),
     async run(args) {
       const [firstFrame, lastFrame, images, videos] = await Promise.all([
@@ -215,94 +212,8 @@ export function addMediaTools(toolbox: Toolbox): void {
       });
     },
   });
-
-  addTool(toolbox, "generate_music", {
-    title: "Make a song",
-    description:
-      "Makes a full song or an instrumental with Google's Lyria, from about 45 seconds to 5 minutes, or changes a song made here. " +
-      "Takes one to three minutes. Each song, and each change, costs $0.10. Describe the style: naming a real artist is often refused.",
-    viewer: true,
-    input: z.object({
-      prompt: prompt.describe("Genre, mood, tempo, instruments and voice. For a change, say what to change and where, such as “from 0:40 to 0:55”."),
-      lyrics: z.string().max(8000).optional().describe("Words to sing, with [Verse] and [Chorus] marks. Leave out to let the model write them."),
-      instrumental: z.boolean().default(false).describe("No singing."),
-      seconds: z.number().int().min(15).max(300).optional().describe("Roughly how long it should be."),
-      edit_of: reference.optional().describe("The mus_… ID of a song made here to change."),
-      reference: reference.optional().describe(`An instrumental track to follow, or to remix, extend or add vocals to, or a picture to turn into music. Say which in the prompt. Tracks with singing are refused. ${FILE_HELP}`),
-      format: z.enum(["mp3", "wav"]).default("mp3"),
-      title,
-      model: model.describe("Leave out for Lyria 4. lyria-3-clip-preview makes cheaper 30-second clips."),
-    }),
-    async run(args) {
-      const inspiration = args.reference ? await resolveInput(caller, args.reference, ["audio", "image"]) : undefined;
-      const earlier = args.edit_of ? await resolveInput(caller, args.edit_of, ["audio"]) : undefined;
-      if (earlier && !(earlier.item?.kind === "music" && earlier.item.googleId)) {
-        throw new UserError("Only songs made here can be changed.", "To follow another track, pass it as `reference` instead.");
-      }
-      const fallback = inspiration?.as === "image" ? MODELS.musicFromImage : (earlier?.item?.model ?? MODELS.music);
-      return make(caller, {
-        kind: "music",
-        prompt: args.prompt,
-        title: args.title ?? earlier?.item?.title,
-        settings: { style: args.instrumental && "instrumental", length: args.seconds ? `about ${args.seconds} s` : undefined, format: args.format },
-        job: musicJob({
-          ...args,
-          model: args.model ?? fallback,
-          references: inspiration ? plain([inspiration]) : [],
-          edits: earlier && { source: plain([earlier])[0]!, googleId: earlier.item!.googleId! },
-        }),
-        from: earlier?.item?.id ?? inspiration?.item?.id,
-        wait: QUICK_LOOK,
-      });
-    },
-  });
-
-  const voices = Object.entries(VOICES).map(([name, sound]) => `${name} (${sound})`).join(", ");
-  addTool(toolbox, "generate_speech", {
-    title: "Turn text into speech",
-    description:
-      "Reads text aloud, word for word, for voice-overs, or performs a dialogue between two speakers. Works in many languages. Costs about $0.03 a minute, or nothing with a free key.",
-    viewer: true,
-    input: z.object({
-      text: z.string().max(20_000).optional().describe("Exactly what to say. Only <short pause>, <laugh>, <sigh>, <breath> and similar marks are acted out. Leave out for a dialogue."),
-      dialogue: z
-        .array(z.object({ speaker: z.string().min(1).max(40), text: z.string().min(1).max(5000), style: z.string().max(200).optional() }))
-        .max(100)
-        .optional()
-        .describe("The lines of a conversation between two people, in order."),
-      voice: z.string().max(60).default("Kore").describe(`For text. ${voices}, or another Gemini voice.`),
-      voices: z.array(z.object({ speaker: z.string(), voice: z.string().max(60) })).max(2).optional().describe("For a dialogue: who gets which voice."),
-      style: z.string().max(300).optional().describe("For text: the delivery in a few words, such as “calm and slow”."),
-      language: z.string().max(20).optional().describe("A code such as en-US or ur-PK. Leave out to detect it."),
-      title,
-      model: model.describe("Leave out for Gemini Flash TTS."),
-    }),
-    async run(args) {
-      if (Boolean(args.text) === Boolean(args.dialogue?.length)) throw new UserError("Give either `text` or `dialogue`.");
-      const speakers = [...new Set(args.dialogue?.map((line) => line.speaker))];
-      if (speakers.length > 2) throw new UserError("A dialogue can have two speakers at most.", "Make the other voices separately.");
-      const cast = speakers.map((speaker, i) => ({
-        speaker,
-        voice: args.voices?.find((entry) => entry.speaker === speaker)?.voice ?? ["Kore", "Puck"][i]!,
-      }));
-      const lines = args.dialogue ?? [{ text: args.text!, style: args.style }];
-      return make(caller, {
-        kind: "speech",
-        prompt: lines.map((line) => ("speaker" in line ? `${line.speaker}: ${line.text}` : line.text)).join("\n"),
-        title: args.title,
-        settings: { voice: cast.length ? cast.map(({ speaker, voice }) => `${speaker}: ${voice}`).join(", ") : args.voice, style: args.style },
-        job: speechJob({
-          lines,
-          voices: cast.length ? cast : [{ voice: args.voice }],
-          language: args.language,
-          model: args.model ?? MODELS.speech,
-        }),
-        wait: SHORT_WAIT,
-      });
-    },
-  });
 }
 
 /** Only the file itself goes into the saved job, not the library item around it. */
-const plain = (inputs: { file: Item["files"][number]; as: GenerateJob["inputs"][number]["as"] }[]): GenerateJob["inputs"] =>
+const plain = (inputs: { file: Item["files"][number]; as: Job["inputs"][number]["as"] }[]): Job["inputs"] =>
   inputs.map(({ file, as }) => ({ file, as }));

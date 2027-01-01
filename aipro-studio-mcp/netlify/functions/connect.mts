@@ -1,10 +1,8 @@
 import type { Config } from "@netlify/functions";
-import { handleColabPages } from "../../src/colab/pages.ts";
-import { handleOAuth } from "../../src/oauth.ts";
+import { handleSignIn } from "../../src/sign-in/routes.ts";
 
-/** Signing in: the page for the Gemini key, the OAuth endpoints, and linking Google Colab. */
-export default (request: Request): Promise<Response> =>
-  new URL(request.url).pathname.startsWith("/colab/") ? handleColabPages(request) : handleOAuth(request);
+/** Signing in: the setup page, the connect page, the way back from Google, and the OAuth endpoints for chat apps. */
+export default handleSignIn;
 
 export const config: Config = {
   path: [
@@ -13,7 +11,8 @@ export const config: Config = {
     "/.well-known/oauth-authorization-server",
     "/.well-known/oauth-authorization-server/*",
     "/oauth/*",
-    "/colab/*",
+    "/google/callback",
+    "/setup",
   ],
   rateLimit: { windowSize: 60, windowLimit: 60, aggregateBy: ["ip", "domain"] },
 };

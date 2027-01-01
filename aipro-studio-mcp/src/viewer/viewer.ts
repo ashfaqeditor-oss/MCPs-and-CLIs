@@ -20,21 +20,17 @@ interface ToolReply {
 type Kind = ItemView["kind"];
 
 const root = document.querySelector("main")!;
-const app = new App({ name: "AI Pro Studio player", version: "1.0.0" }, { availableDisplayModes: ["inline", "fullscreen"] });
+const app = new App({ name: "AI Pro Studio player", version: "2.0.0" }, { availableDisplayModes: ["inline", "fullscreen"] });
 const can = () => app.getHostCapabilities() ?? {};
 
 /** Above this, the browser downloads the file itself instead of passing it through the chat app. */
 const LARGEST_HANDOVER = 25 * 1024 * 1024;
 /** Chat apps cut off tall cards, so the library starts small. */
 const FIRST_TILES = 6;
-const OUTPUT_LINES = 14;
 
 const WORK: Record<Kind, { doing: string; takes: string; icon: Icon }> = {
   image: { doing: "Making your image", takes: "usually under a minute", icon: "image" },
   video: { doing: "Making your video", takes: "usually one to five minutes", icon: "play" },
-  music: { doing: "Writing your song", takes: "usually one to three minutes", icon: "music" },
-  speech: { doing: "Recording the voice", takes: "usually under a minute", icon: "speech" },
-  colab: { doing: "Running your code", takes: "starting a machine can take a minute", icon: "colab" },
   upload: { doing: "Adding your file", takes: "almost done", icon: "file" },
 };
 const KIND_OF_TOOL: Record<string, Kind> = {
@@ -42,9 +38,6 @@ const KIND_OF_TOOL: Record<string, Kind> = {
   upscale_image: "image",
   generate_video: "video",
   edit_video: "video",
-  generate_music: "music",
-  generate_speech: "speech",
-  colab_run: "colab",
 };
 
 // ---------------------------------------------------------------- screens
@@ -61,11 +54,10 @@ const showMessage = (text: string, bad = false): void => show(h("p", bad ? { cla
 function showWaiting(kind: Kind, shape: string | undefined, since: number): void {
   const { doing, takes } = WORK[kind];
   const clock = h("span", { class: "clock", "aria-hidden": "true" });
-  const visual = kind === "image" || kind === "video";
   show(
     h(
       "div",
-      { class: visual ? "stage waiting" : "stage waiting low", style: visual ? shapeStyle(shape, kind) : undefined },
+      { class: "stage waiting", style: shapeStyle(shape, kind) },
       h("div", { role: "status" }, h("strong", {}, doing), h("span", { class: "soft" }, takes)),
       clock,
     ),
@@ -93,18 +85,16 @@ function showItem(item: ItemView, back?: () => void): void {
     return;
   }
 
-  const pictures = item.files.filter(({ kind }) => kind === "image" || kind === "video");
-  const sounds = item.files.filter(({ kind }) => kind === "audio");
-  const others = item.files.filter(({ kind }) => kind === "document");
-  const main = pictures.length ? pictures : sounds;
+  const main = item.files.filter(({ kind }) => kind !== "file");
+  const others = item.files.filter(({ kind }) => kind === "file");
   const status = h("p", { class: "soft small", role: "status" });
   const buttons = h("div", { class: "buttons" });
-  const stage = h("div", { class: pictures.length ? "stage" : "sound" });
+  const stage = h("div", { class: "stage" });
   const thumbs = h("div", { class: "thumbs", role: "group", "aria-label": "Versions" });
 
   const choose = (index: number) => {
     const file = main[index]!;
-    stage.replaceChildren(media(file, item), ...(pictures.length && canExpand() ? [expandButton()] : []));
+    stage.replaceChildren(media(file, item), ...(canExpand() ? [expandButton()] : []));
     [...thumbs.children].forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === index)));
     const id = main.length > 1 ? `${item.id}#${item.files.indexOf(file) + 1}` : item.id;
     buttons.replaceChildren(downloadButton(file, status), ...nextStep(item, file, id, status));
@@ -118,7 +108,7 @@ function showItem(item: ItemView, back?: () => void): void {
   }
   if (main.length) choose(0);
 
-  const details = Object.entries(item.settings).map(([name, value]) => (name === "session" ? `session ${value}` : value));
+  const details = Object.values(item.settings);
   show(
     back && h("button", { type: "button", class: "back", onclick: back }, icon("back"), "Library"),
     main.length > 0 && stage,
@@ -126,7 +116,6 @@ function showItem(item: ItemView, back?: () => void): void {
     h("h1", {}, item.title),
     details.length > 0 && item.status === "done" && h("p", { class: "soft small" }, details.join(" · ")),
     item.error && h("p", { class: "bad", role: "alert" }, explain(item.error)),
-    words(item, main.length > 0),
     ...others.map((file) => fileRow(file, status)),
     main.length > 0 && buttons,
     status,
@@ -134,7 +123,6 @@ function showItem(item: ItemView, back?: () => void): void {
 }
 
 function media(file: FileView, item: ItemView): HTMLElement {
-  if (file.kind === "audio") return h("audio", { src: file.url, controls: true, preload: "metadata", "aria-label": item.title });
   // The tiny time offset makes iPhones show the first frame instead of an empty box.
   if (file.kind === "video") {
     return h("video", {
@@ -160,20 +148,7 @@ function thumbnail(file: FileView | undefined, kind: Kind): Node {
     return image;
   }
   if (file?.kind === "video") return h("video", { src: `${file.url}#t=0.01`, preload: "metadata", muted: true, playsinline: true, tabindex: -1 });
-  return icon(file?.kind === "audio" && kind !== "speech" ? "music" : WORK[kind].icon);
-}
-
-/** Lyrics and notebook output. Long output starts folded, because chat apps cut off tall cards. */
-function words({ kind, text, files }: ItemView, hasMedia: boolean): Node | false {
-  if (!text) return false;
-  if (kind === "music") return h("details", {}, h("summary", {}, "Lyrics and notes"), h("p", { class: "prose" }, text));
-  if (kind !== "colab") return !hasMedia && files.length === 0 && h("p", { class: "prose" }, text);
-
-  const lines = text.split("\n");
-  const output = h("pre", { tabindex: 0, "aria-label": "Output" }, lines.slice(-OUTPUT_LINES).join("\n"));
-  if (lines.length <= OUTPUT_LINES) return output;
-  const more = h("button", { type: "button", class: "link", onclick: () => (output.replaceChildren(text), more.remove()) }, `Show all ${lines.length} lines`);
-  return h("div", {}, more, output);
+  return icon(WORK[kind].icon);
 }
 
 const fileRow = (file: FileView, status: HTMLElement): HTMLElement =>
@@ -253,7 +228,7 @@ function setMode(mode: string): void {
 // ---------------------------------------------------------------- library
 
 function showShelf(shelf: Shelf, open = false): void {
-  if (shelf.items.length === 0) return showMessage("Nothing here yet. Ask for an image, a video or a song.");
+  if (shelf.items.length === 0) return showMessage("Nothing here yet. Ask for a video or an image.");
   const visible = open || isFull() ? shelf.items : shelf.items.slice(0, FIRST_TILES);
   const date = new Intl.DateTimeFormat(app.getHostContext()?.locale, { day: "numeric", month: "short" });
   const tiles = visible.map((item) => {
@@ -286,8 +261,8 @@ function showShelf(shelf: Shelf, open = false): void {
 
 function showUpload(page: string): void {
   const list = h("ul", { class: "files", "aria-live": "polite" });
-  const input = h("input", { type: "file", multiple: true, class: "hidden" });
-  const drop = h("label", { class: "drop" }, input, h("strong", {}, "Choose files"), h("span", { class: "soft small" }, "or drop them here. Pictures, video, audio or PDF, up to 200 MB."));
+  const input = h("input", { type: "file", accept: "image/*,video/*", multiple: true, class: "hidden" });
+  const drop = h("label", { class: "drop" }, input, h("strong", {}, "Choose files"), h("span", { class: "soft small" }, "or drop them here. Pictures and video, up to 200 MB each."));
   const added: string[] = [];
 
   const addAll = async (files: File[]) => {

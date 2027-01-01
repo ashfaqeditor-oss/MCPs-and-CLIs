@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { systemStore } from "./stores.ts";
 
 const encoder = new TextEncoder();
@@ -24,6 +25,13 @@ export async function sha256(text: string): Promise<Bytes> {
 }
 
 export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
+
+/** Compares secrets without giving away how much of a guess was right. */
+export function same(given: string, expected: string): boolean {
+  const a = utf8(given);
+  const b = utf8(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 let secret: Promise<Bytes> | undefined;
 
@@ -58,7 +66,7 @@ export function forgetSecret(): void {
 async function aesKey(purpose: string, from: Bytes): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey("raw", from, "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: utf8(`aipro-studio/${purpose}/v1`) },
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: utf8(`aipro-studio/${purpose}/v2`) },
     material,
     { name: "AES-GCM", length: 256 },
     false,

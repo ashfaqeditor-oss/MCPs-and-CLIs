@@ -31,12 +31,12 @@ export function addLibraryTools(toolbox: Toolbox): void {
 
   addTool(toolbox, "list_generations", {
     title: "Show the library",
-    description: "Shows images, videos, songs, speech, notebook runs and uploads made or added here, newest first. Use it to find or reuse something.",
+    description: "Shows the videos, images and uploads made or added here, newest first. Use it to find or reuse something.",
     viewer: true,
     readOnly: true,
     openWorld: false,
     input: z.object({
-      kind: z.enum(["image", "video", "music", "speech", "upload", "colab"]).optional(),
+      kind: z.enum(["image", "video", "upload"]).optional(),
       limit: z.number().int().min(1).max(40).default(12),
       before: z.string().max(40).optional().describe("The `next` value of the last page, to see older items."),
     }),
@@ -72,7 +72,7 @@ export function addLibraryTools(toolbox: Toolbox): void {
   addTool(toolbox, "upload_media", {
     title: "Add a file",
     description:
-      "Lets the person add their own pictures, clips, audio or PDFs, to edit or use as references. Files attached to the chat can't be read from here, so use this instead. " +
+      "Lets the person add their own pictures and clips, to edit or use as references. Files attached to the chat can't be read from here, so use this instead. " +
       "It shows an upload box; the new file's ID then appears in list_generations. If you can run commands, you can also send a file up to 4 MB yourself with the command it returns.",
     viewer: true,
     openWorld: false,

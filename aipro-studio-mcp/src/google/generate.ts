@@ -1,8 +1,9 @@
 import { UserError } from "../errors.ts";
 import { cleanMime, safeName, sniff } from "../filetypes.ts";
-import type { GenerateJob, Item, JobInput } from "../library.ts";
+import type { Item, Job, JobInput } from "../library.ts";
 import { deleteMedia, loadMedia, type MediaFile, readLimited, saveMedia } from "../media.ts";
 import { type JobTools, OutOfTime } from "../worker.ts";
+import type { TokenSource } from "./account.ts";
 import {
   type ContentPart,
   createInteraction,
@@ -31,9 +32,9 @@ interface Result {
   googleId?: string;
 }
 
-export async function generate(item: Item, job: GenerateJob, tools: JobTools): Promise<Partial<Item>> {
+export async function generate(item: Item, job: Job, tools: JobTools): Promise<Partial<Item>> {
   let media: Promise<ContentPart[]> | undefined;
-  const attach = () => (media ??= attachAll(tools.key, job.inputs));
+  const attach = () => (media ??= attachAll(tools.google, job.inputs));
 
   const results = await Promise.allSettled(job.runs.map((_, index) => oneRun(item, job, index, attach, tools)));
   const good = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
@@ -54,7 +55,7 @@ export async function generate(item: Item, job: GenerateJob, tools: JobTools): P
 
 async function oneRun(
   item: Item,
-  job: GenerateJob,
+  job: Job,
   index: number,
   attach: () => Promise<ContentPart[]>,
   tools: JobTools,
@@ -62,7 +63,7 @@ async function oneRun(
   const run = job.runs[index]!;
   const note = (change: Partial<typeof run>) =>
     tools.save((current) => {
-      if (current.job?.type !== "generate") return null;
+      if (!current.job) return null;
       const runs = current.job.runs.map((entry, i) => (i === index ? { ...entry, ...change } : entry));
       return { ...current, job: { ...current.job, runs } };
     });
@@ -89,10 +90,10 @@ async function oneRun(
   for (let busy = 0; ; busy++) {
     for (let wait = 2_000; isWorking(interaction); wait = Math.min(wait + 500, 6_000)) {
       await tools.pause(wait);
-      interaction = await poll(tools.key, interaction);
+      interaction = await poll(tools.google, interaction);
     }
     const failure = interaction.status === "failed" ? readFailure(interaction) : undefined;
-    if (!failure || !isBusy(failure) || busy === BUSY_WAITS.length) return collect(item, interaction, tools.key);
+    if (!failure || !isBusy(failure) || busy === BUSY_WAITS.length) return collect(item, interaction, tools.google);
     // In the background, Google accepts a job first and can turn out to be too busy for it later.
     await tools.pause(BUSY_WAITS[busy]!);
     interaction = await order();
@@ -100,7 +101,7 @@ async function oneRun(
 }
 
 /** Asks Google to start. Sends again only after Google has refused the request, so nothing is charged twice. */
-async function send(job: GenerateJob, files: ContentPart[], tools: JobTools, beforeSending: () => Promise<unknown>): Promise<Interaction> {
+async function send(job: Job, files: ContentPart[], tools: JobTools, beforeSending: () => Promise<unknown>): Promise<Interaction> {
   let background = true;
   let previous = job.continues?.googleId;
   let media = files;
@@ -114,7 +115,7 @@ async function send(job: GenerateJob, files: ContentPart[], tools: JobTools, bef
         ...(previous && { previous_interaction_id: previous }),
         ...(background && { background }),
       };
-      return await createInteraction(tools.key, body, background ? 120_000 : tools.timeLeft());
+      return await createInteraction(tools.google, body, background ? 120_000 : tools.timeLeft());
     } catch (error) {
       if (!(error instanceof GoogleError)) throw error;
       if (isBusy(error) && busy < BUSY_WAITS.length) {
@@ -125,7 +126,7 @@ async function send(job: GenerateJob, files: ContentPart[], tools: JobTools, bef
       } else if (previous && job.continues && (isGone(error) || isUnexplained(error))) {
         // Google keeps generations for a limited time. Send our own copy of the file instead.
         previous = undefined;
-        media = [...files, ...(await attachAll(tools.key, [job.continues.fallback]))];
+        media = [...files, ...(await attachAll(tools.google, [job.continues.fallback]))];
       } else {
         throw error;
       }
@@ -137,19 +138,19 @@ const isGone = ({ status, detail }: GoogleError): boolean =>
   status === 404 || (status === 400 && /previous.?interaction|interaction.{0,40}(not found|expired|exist)/i.test(detail));
 
 /** A failed check says nothing about the generation itself, so keep looking until the time is up. */
-async function poll(key: string, last: Interaction): Promise<Interaction> {
+async function poll(google: TokenSource, last: Interaction): Promise<Interaction> {
   try {
-    return await getInteraction(key, last.id ?? "");
+    return await getInteraction(google, last.id ?? "");
   } catch (error) {
     if (error instanceof GoogleError && (error.status >= 500 || error.status === 429)) return last;
     throw error;
   }
 }
 
-async function collect(item: Item, interaction: Interaction, key: string): Promise<Result> {
+async function collect(item: Item, interaction: Interaction, google: TokenSource): Promise<Result> {
   const output = readOutput(interaction);
   if (output.media.length === 0) throw explainEmpty(item, interaction, output.text);
-  const files = await Promise.all(output.media.map((part) => store(item, part, key)));
+  const files = await Promise.all(output.media.map((part) => store(item, part, google)));
   return { files, text: output.text, googleId: interaction.id };
 }
 
@@ -166,49 +167,25 @@ function explainEmpty(item: Item, interaction: Interaction, text: string): UserE
   return new UserError(`Google finished without a result (${interaction.status ?? "no status"}).`, "Rephrase the prompt and try again.");
 }
 
-async function store(item: Item, part: ContentPart, key: string): Promise<MediaFile> {
-  let bytes = part.data
+async function store(item: Item, part: ContentPart, google: TokenSource): Promise<MediaFile> {
+  const bytes = part.data
     ? new Uint8Array(Buffer.from(part.data, "base64"))
-    : await readLimited(await downloadFile(key, part.uri!), LARGEST_RESULT);
-  if (/^audio\/(l16|pcm)/i.test(part.mime_type ?? "")) bytes = addWavHeader(bytes, part);
+    : await readLimited(await downloadFile(google, part.uri!), LARGEST_RESULT);
   const mime = sniff(bytes) ?? cleanMime(part.mime_type ?? "");
   return saveMedia(bytes, mime, safeName(item.title, mime));
 }
 
-/** Some speech models answer with bare samples, which no player can open. */
-function addWavHeader(samples: Uint8Array<ArrayBuffer>, part: ContentPart): Uint8Array<ArrayBuffer> {
-  const rate = part.sample_rate ?? Number(/rate=(\d+)/.exec(part.mime_type ?? "")?.[1] ?? 24_000);
-  const channels = part.channels ?? 1;
-  const out = new Uint8Array(44 + samples.length);
-  const view = new DataView(out.buffer);
-  const word = (at: number, value: string) => out.set(Buffer.from(value, "latin1"), at);
-  word(0, "RIFF");
-  view.setUint32(4, 36 + samples.length, true);
-  word(8, "WAVEfmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, channels, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * channels * 2, true);
-  view.setUint16(32, channels * 2, true);
-  view.setUint16(34, 16, true);
-  word(36, "data");
-  view.setUint32(40, samples.length, true);
-  out.set(samples, 44);
-  return out;
-}
-
 /** Turns stored files into something Google can read. */
-export async function attachAll(key: string, inputs: JobInput[]): Promise<ContentPart[]> {
+async function attachAll(google: TokenSource, inputs: JobInput[]): Promise<ContentPart[]> {
   const total = inputs.reduce((sum, { file }) => sum + file.size, 0);
   return Promise.all(
     inputs.map(async ({ file, as }) => {
       const bytes = await loadMedia(file);
       const mime_type = googleMime(file.mime);
       if (as !== "video" && total <= INLINE_BYTES) return { type: as, data: Buffer.from(bytes).toString("base64"), mime_type };
-      return { type: as, uri: await uploadFile(key, bytes, mime_type, file.name), mime_type };
+      return { type: as, uri: await uploadFile(google, bytes, mime_type, file.name), mime_type };
     }),
   );
 }
 
-const googleMime = (mime: string): string => ({ "video/quicktime": "video/mov", "audio/mp4": "audio/m4a" })[mime] ?? mime;
+const googleMime = (mime: string): string => (mime === "video/quicktime" ? "video/mov" : mime);

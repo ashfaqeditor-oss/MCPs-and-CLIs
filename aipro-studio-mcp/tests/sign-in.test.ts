@@ -1,15 +1,17 @@
 import { type OAuthClientProvider, auth, Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
-import { authorizeUrl, enterKey, getCode, getTokens, GOOD_KEY, post, register, tokenFields } from "./sign-in.ts";
+import { systemStore } from "../src/stores.ts";
+import { OWNER, STRANGER } from "./google.ts";
+import { authorizeUrl, Browser, call, CALLBACK, connect, getCode, getTokens, post, register, setUp, signIn, tokenFields } from "./sign-in.ts";
 import { Site } from "./site.ts";
 
 let site: Site;
 beforeAll(async () => {
   site = await new Site().start();
+  await setUp();
 });
 afterAll(() => site.stop());
 afterEach(() => {
-  delete process.env.ACCESS_CODE;
   delete process.env.EXTRA_REDIRECT_HOSTS;
 });
 
@@ -61,7 +63,7 @@ test("the official MCP client can sign in, connect and come back after its token
   const serverUrl = `${site.origin}/mcp`;
   expect(await auth(provider, { serverUrl })).toBe("REDIRECT");
 
-  const back = new URL((await enterKey(saved.page!.href, GOOD_KEY)).headers.get("location")!);
+  const back = new URL((await signIn(site, saved.page!.href)).headers.get("location")!);
   expect(back.origin).toBe("http://localhost:5050");
   expect(back.searchParams.get("state")).toBe("my-state");
   const reply = { serverUrl, authorizationCode: back.searchParams.get("code")!, iss: back.searchParams.get("iss")! };
@@ -71,18 +73,51 @@ test("the official MCP client can sign in, connect and come back after its token
   saved.tokens = { ...saved.tokens, access_token: `${saved.tokens.access_token}x` };
   const client = new Client({ name: "test", version: "1" });
   await client.connect(new StreamableHTTPClientTransport(new URL(serverUrl), { authProvider: provider }));
-  expect((await client.listTools()).tools.length).toBeGreaterThan(10);
+  expect((await client.listTools()).tools.length).toBeGreaterThan(5);
 });
 
 describe("the connect page", () => {
-  test("a wrong key gets an explanation and goes nowhere", async () => {
+  test("one button leads to Google and back to the app", async () => {
     const { client_id } = await register(site);
-    const response = await enterKey(await authorizeUrl(site, client_id), "wrong-key-AAAAAAAAAAAAAAAAAAAA");
+    const back = new URL((await signIn(site, await authorizeUrl(site, client_id))).headers.get("location")!);
+    expect(back.origin + back.pathname).toBe(CALLBACK);
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({ code: expect.stringMatching(/^[\w-]{43}$/), state: "state-1", iss: site.origin });
+  });
+
+  test("only the Google account that set up the site can connect", async () => {
+    const { client_id } = await register(site);
+    const response = await signIn(site, await authorizeUrl(site, client_id), STRANGER);
     expect(response.status).toBe(400);
     expect(response.headers.get("location")).toBeNull();
     const html = await response.text();
-    expect(html).toContain("Google didn&#39;t accept this key");
-    expect(html).not.toContain("wrong-key");
+    expect(html).toContain(STRANGER.email);
+    expect(html).not.toContain(OWNER.email);
+  });
+
+  test("a cancelled sign-in can be tried again on the same page", async () => {
+    const { client_id } = await register(site);
+    const browser = new Browser();
+    const page = await browser.throughGoogle(site, await browser.open(await authorizeUrl(site, client_id)), {}, OWNER, { cancel: true });
+    expect(await page.clone().text()).toContain("was cancelled");
+    expect((await browser.throughGoogle(site, page)).headers.get("location")).toContain(CALLBACK);
+  });
+
+  test("another website can't press the button for someone", async () => {
+    const { client_id } = await register(site);
+    const html = await (await fetch(await authorizeUrl(site, client_id))).text();
+    const body = new URLSearchParams({ request: /name="request" value="([\w-]+)"/.exec(html)![1]! });
+    const send = (from: string) => fetch(`${site.origin}/oauth/authorize`, { method: "POST", body, redirect: "manual", headers: { "Sec-Fetch-Site": from } });
+    expect((await send("cross-site")).status).toBe(403);
+    expect((await send("same-origin")).status).toBe(303);
+  });
+
+  test("before the site is set up, the page says what to do first", async () => {
+    await systemStore().delete("google");
+    const { client_id } = await register(site);
+    const response = await fetch(await authorizeUrl(site, client_id));
+    await setUp();
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("open the setup link first");
   });
 
   test("a site that isn't a known chat app can't register", async () => {
@@ -117,17 +152,9 @@ describe("the connect page", () => {
     const response = await fetch(await authorizeUrl(site, client_id));
     const policy = response.headers.get("content-security-policy")!;
     expect(policy).toContain("frame-ancestors 'none'");
-    expect(policy).toContain("form-action 'self' https://claude.ai;");
+    expect(policy).toContain("form-action 'self' https://accounts.google.com https://claude.ai;");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.text()).not.toContain("<img");
-  });
-
-  test("the owner can protect the page with an access code", async () => {
-    process.env.ACCESS_CODE = "open sesame";
-    const { client_id } = await register(site);
-    const url = await authorizeUrl(site, client_id);
-    expect((await enterKey(url, GOOD_KEY, { code: "guess" })).status).toBe(400);
-    expect((await enterKey(url, GOOD_KEY, { code: "open sesame" })).status).toBe(303);
   });
 });
 
@@ -169,17 +196,52 @@ describe("tokens", () => {
     expect((await refresh(client_id, refresh_token)).status).toBe(400);
   });
 
-  test("the Gemini key never appears in what is stored or sent out", async () => {
+  test("the Google sign-in never appears in what is stored or sent out", async () => {
     const { access_token, refresh_token } = await getTokens(site);
     for (const token of [access_token, refresh_token]) {
-      expect(Buffer.from(token.slice(6), "base64url").includes(GOOD_KEY)).toBe(false);
+      expect(Buffer.from(token.slice(6), "base64url").includes("google-refresh-")).toBe(false);
     }
-    expect(await site.findInStorage(GOOD_KEY)).toEqual([]);
+    expect(await site.findInStorage("google-refresh-")).toEqual([]);
   });
 
   test("a changed token is refused", async () => {
     const { access_token } = await getTokens(site);
     const response = await fetch(`${site.origin}/mcp`, { method: "POST", headers: { Authorization: `Bearer ${access_token.slice(0, -4)}AAAA` } });
     expect(response.status).toBe(401);
+  });
+});
+
+describe("the Google sign-in behind a connection", () => {
+  test("an access token that ends early is renewed without anyone noticing", async () => {
+    const client = await connect(site);
+    await call(client, "generate_image", { prompt: "A cat" });
+    site.google.expire();
+    expect((await call(client, "generate_image", { prompt: "A dog" })).data.item.status).toBe("done");
+  });
+
+  test("when someone removes the app from their Google account, the chat says to connect again", async () => {
+    const client = await connect(site);
+    site.google.signOutAll();
+    const answer = await call(client, "generate_image", { prompt: "A cat" });
+    expect(answer).toMatchObject({ isError: true, text: expect.stringContaining("connect it again") });
+    expect((await call(client, "account")).text).toContain("Your Google sign-in has ended");
+  });
+
+  test("a busy sign-in service isn't mistaken for a sign-in that ended", async () => {
+    const client = await connect(site);
+    site.google.next.push(({ path }) => (path === "/token" ? { status: 429, body: { error: "rate_limit_exceeded" } } : undefined));
+    expect((await call(client, "account")).text).toContain("its sign-in service didn't answer. Try again in a minute.");
+    expect((await call(client, "account")).text).toContain("Google sign-in: works");
+  });
+
+  test("access tokens go to Google's API and nowhere else", async () => {
+    const before = site.google.sent.length;
+    const client = await connect(site);
+    await call(client, "generate_video", { prompt: "Waves" });
+    await site.idle();
+    for (const { path, headers } of site.google.sent.slice(before)) {
+      expect(headers["x-goog-api-key"], path).toBeUndefined();
+      expect(String(headers.authorization ?? ""), path).toMatch(path === "/token" ? /^$/ : /^Bearer google-access-\d+$/);
+    }
   });
 });

@@ -1,15 +1,16 @@
 import { expect, test } from "vitest";
-import { createItem, type GenerateJob, type Item, newItem, readItem, updateItem } from "../src/library.ts";
+import { createItem, type Item, type Job, newItem, readItem, updateItem } from "../src/library.ts";
 import { userIdFor } from "../src/session.ts";
 import { needsWorker, runJob } from "../src/worker.ts";
 import { openChat } from "./chat.ts";
-import { call, GOOD_KEY } from "./sign-in.ts";
+import { OWNER } from "./google.ts";
+import { call } from "./sign-in.ts";
 
 const chat = openChat();
 
 /** Puts a half-finished job in the library, as a worker that disappeared would leave it. */
-async function abandoned(run: GenerateJob["runs"][number], silentFor = 10 * 60_000): Promise<{ uid: string; item: Item }> {
-  const uid = await userIdFor(GOOD_KEY);
+async function abandoned(run: Job["runs"][number], silentFor = 10 * 60_000): Promise<{ uid: string; item: Item }> {
+  const uid = await userIdFor(OWNER.sub);
   const body = { model: "gemini-omni-1.2-flash", input: [{ type: "text", text: "Waves" }] };
   const item = newItem("video", {
     prompt: "Waves",
@@ -17,7 +18,7 @@ async function abandoned(run: GenerateJob["runs"][number], silentFor = 10 * 60_0
     settings: {},
     status: "working",
     worker: { id: "gone", seenAt: Date.now() - silentFor },
-    job: { type: "generate", body, inputs: [], runs: [run] },
+    job: { body, inputs: [], runs: [run] },
   });
   await createItem(uid, item);
   return { uid, item };
@@ -27,7 +28,7 @@ test("work that Google had accepted is picked up again, not ordered twice", asyn
   const { id: googleId } = await (
     await fetch(`${chat.google.origin}/v1beta/interactions`, {
       method: "POST",
-      headers: { "x-goog-api-key": GOOD_KEY, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${chat.google.signIn().accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: "gemini-omni-1.2-flash", input: [] }),
     })
   ).json();
@@ -54,14 +55,14 @@ test("an order that never left is sent now", async () => {
 test("a second worker leaves a job alone while the first one is busy", async () => {
   const { uid, item } = await abandoned({}, 0);
   expect(needsWorker(item)).toBe(false);
-  await runJob({ uid, key: GOOD_KEY, id: item.id });
+  await runJob({ uid, refreshToken: chat.google.signIn().refreshToken, id: item.id });
   expect(await readItem(uid, item.id)).toMatchObject({ status: "working", worker: { id: "gone" } });
 });
 
 test("deleting something that is being made leaves nothing behind", async () => {
   chat.google.polls = 2;
   const { uid, item } = await abandoned({});
-  const work = runJob({ uid, key: GOOD_KEY, id: item.id });
+  const work = runJob({ uid, refreshToken: chat.google.signIn().refreshToken, id: item.id });
   await new Promise((resolve) => setTimeout(resolve, 500));
   await call(chat.client, "delete_generation", { id: item.id });
   await work;

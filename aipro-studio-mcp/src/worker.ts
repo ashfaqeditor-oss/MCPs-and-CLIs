@@ -1,20 +1,21 @@
 import { setTimeout as pause } from "node:timers/promises";
-import { runNotebook } from "./colab/run.ts";
 import { inSeconds, seal, unseal } from "./crypto.ts";
 import { describeError } from "./errors.ts";
+import { type TokenSource, tokensFrom } from "./google/account.ts";
 import { generate } from "./google/generate.ts";
 import { randomChars } from "./ids.ts";
 import { isFinished, type Item, updateItem } from "./library.ts";
 import { deleteMedia } from "./media.ts";
 
-/** What a worker needs to know. It travels encrypted, because it carries the person's API key. */
+/** What a worker needs to know. It travels encrypted, because it carries the person's Google sign-in. */
 export interface Ticket {
   uid: string;
-  key: string;
+  refreshToken: string;
   id: string;
 }
 
-export interface JobTools extends Ticket {
+export interface JobTools {
+  google: TokenSource;
   /** Changes the record. Returns null, and ends the job, when it was deleted or another worker took over. */
   save(change: (item: Item) => Item | null): Promise<Item | null>;
   /** Waits, or throws when the job should end. */
@@ -38,8 +39,8 @@ const GIVE_UP_MS = 3 * 60 * 60_000;
 
 export const WORKER_PATH = "/internal/run";
 
-export async function startWorker(origin: string, { uid, key, id }: Ticket): Promise<void> {
-  const ticket = await seal("ticket", { uid, key, id, exp: inSeconds(60 * 60) });
+export async function startWorker(origin: string, { uid, refreshToken, id }: Ticket): Promise<void> {
+  const ticket = await seal("ticket", { uid, refreshToken, id, exp: inSeconds(60 * 60) });
   const response = await fetch(`${origin}${WORKER_PATH}`, {
     method: "POST",
     headers: { "Content-Type": "text/plain" },
@@ -59,8 +60,7 @@ export function needsWorker(item: Item): boolean {
   return silence > (item.worker ? SILENT_MS : UNCLAIMED_MS);
 }
 
-export async function runJob(ticket: Ticket): Promise<void> {
-  const { uid, key, id } = ticket;
+export async function runJob({ uid, refreshToken, id }: Ticket): Promise<void> {
   const me = randomChars(12);
   const item = await updateItem(uid, id, (current) => {
     const taken = current.worker && Date.now() - current.worker.seenAt < SILENT_MS;
@@ -73,9 +73,7 @@ export async function runJob(ticket: Ticket): Promise<void> {
   let cancelled = false;
   let lastSave: Promise<unknown> = Promise.resolve();
   const tools: JobTools = {
-    uid,
-    key,
-    id,
+    google: tokensFrom(refreshToken),
     save(change) {
       // One at a time: four images of one order report back at the same moment.
       const saving = lastSave.then(async () => {
@@ -98,8 +96,8 @@ export async function runJob(ticket: Ticket): Promise<void> {
   }, CHECK_IN_MS);
 
   try {
-    const result = item.job.type === "generate" ? await generate(item, item.job, tools) : await runNotebook(item, item.job, tools);
-    const saved = await tools.save((current) => ({ ...current, ...result, status: result.status ?? "done", job: undefined, worker: undefined }));
+    const result = await generate(item, item.job, tools);
+    const saved = await tools.save((current) => ({ ...current, ...result, status: "done", job: undefined, worker: undefined }));
     // Deleted while it was being made: don't leave the files behind.
     if (!saved) await Promise.all((result.files ?? []).map(deleteMedia));
   } catch (error) {

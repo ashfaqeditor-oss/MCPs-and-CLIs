@@ -74,7 +74,7 @@ export function checkLink(link: string): URL {
 }
 
 /** Downloads a file from a public link. */
-export async function fetchPublic(link: string, limit: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: string; name: string }> {
+export async function fetchPublic(link: string, limit: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; name: string }> {
   let url = checkLink(link);
   let response: Response;
   try {
@@ -83,7 +83,7 @@ export async function fetchPublic(link: string, limit: number): Promise<{ bytes:
         dispatcher: publicWeb,
         redirect: "manual",
         signal: AbortSignal.timeout(40_000),
-        headers: { "User-Agent": "aipro-studio-mcp", Accept: "image/*,video/*,audio/*,application/pdf,*/*;q=0.5" },
+        headers: { "User-Agent": "aipro-studio-mcp", Accept: "image/*,video/*,*/*;q=0.5" },
       });
       const next = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
       if (!next) break;
@@ -93,7 +93,7 @@ export async function fetchPublic(link: string, limit: number): Promise<{ bytes:
     }
     if (!response.ok || !response.body) throw new UserError(`${url.hostname} didn't return the file (HTTP ${response.status}).`, "Check that the link opens without signing in.");
     const bytes = await readLimited(response.body as unknown as ReadableStream<Uint8Array>, limit);
-    return { bytes, mime: response.headers.get("content-type") ?? "", name: decodeName(url) };
+    return { bytes, name: decodeName(url) };
   } catch (error) {
     if (error instanceof UserError) throw error;
     throw new UserError(`The file at ${url.hostname} couldn't be downloaded.`, "Check the link, or upload the file with upload_media.");

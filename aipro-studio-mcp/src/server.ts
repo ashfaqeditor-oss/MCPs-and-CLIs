@@ -4,19 +4,18 @@ import { viewerHtml } from "./generated/viewer.ts";
 import { CORS, preflight } from "./http.ts";
 import { MCP_PATH, verifyAccessToken } from "./oauth.ts";
 import type { Session } from "./session.ts";
-import { addColabTools } from "./tools/colab.ts";
+import { addAccountTool } from "./tools/account.ts";
 import { VIEWER_URI } from "./tools/common.ts";
-import { addGeminiTools } from "./tools/gemini.ts";
 import { addLibraryTools } from "./tools/library.ts";
 import { addMediaTools } from "./tools/media.ts";
 
-const INSTRUCTIONS = `AI Pro Studio makes images, video, music and speech with Google's models, asks Gemini questions, and runs Python in Google Colab. Everything happens here in the chat; the person never has to open a Google app.
+const INSTRUCTIONS = `AI Pro Studio makes and edits videos and images with Google's models, the same families as in Google Flow. Everything happens here in the chat; the person never has to open Flow.
 
-- Google charges what you make to the person's own Gemini key. The prices in the tool descriptions are from January 2027. Make one of each thing unless they ask for more, and never repeat a call because it is slow.
-- Results appear in a player in the chat and are kept in a library. Refer to them by ID (img_…, vid_…, mus_…) to edit, extend or reuse them, for example an image as the first frame of a video.
-- Video and music take minutes. The tool returns at once and the player fills in by itself. Use get_generation when you need the finished file yourself.
+- Google charges what you make to the person's own Google Cloud project. The prices in the tool descriptions are from January 2027. Make one of each thing unless they ask for more, and never repeat a call because it is slow.
+- Results appear in a player in the chat and are kept in a library. Refer to them by ID (img_…, vid_…) to edit, extend or reuse them, for example an image as the first frame of a video.
+- Video takes minutes. The tool returns at once and the player fills in by itself. Use get_generation when you need the finished file yourself.
 - Files attached to the chat can't be read from here. Use upload_media, or a public link.
-- If a tool says billing is needed, explain that the key's project needs it turned on in Google AI Studio. Google AI Pro includes $10 a month for this, which people claim there with “Claim monthly credits”. The credits inside the Flow and Gemini apps are separate and can't be used here.`;
+- If a tool says billing is needed, explain that the person's Google project needs it turned on in Google AI Studio. Google AI Pro includes $10 a month for this, which people claim there with “Claim monthly credits”. The credits inside the Flow app are separate and can't be used here.`;
 
 export async function handleMcp(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return preflight();
@@ -48,24 +47,23 @@ export function createServer(session: Session, origin: string): McpServer {
     {
       name: "aipro-studio",
       title: "AI Pro Studio",
-      version: "1.0.0",
+      version: "2.0.0",
       websiteUrl: origin,
       icons: [{ src: `${origin}/icon.png`, mimeType: "image/png", sizes: ["256x256"] }],
     },
     { instructions: INSTRUCTIONS },
   );
-  const toolbox = { server, caller: { uid: session.uid, key: session.key, origin } };
+  const toolbox = { server, caller: { uid: session.uid, refreshToken: session.refreshToken, origin } };
   addMediaTools(toolbox);
-  addGeminiTools(toolbox, session.client);
   addLibraryTools(toolbox);
-  addColabTools(toolbox);
+  addAccountTool(toolbox, session);
   addViewer(server, origin);
   return server;
 }
 
 /** The player that chat apps show under a result. */
 function addViewer(server: McpServer, origin: string): void {
-  registerAppResource(server, "Player", VIEWER_URI, { description: "Shows images, video, music and files from AI Pro Studio." }, () => ({
+  registerAppResource(server, "Player", VIEWER_URI, { description: "Shows videos, images and uploads from AI Pro Studio." }, () => ({
     contents: [
       {
         uri: VIEWER_URI,
@@ -77,4 +75,3 @@ function addViewer(server: McpServer, origin: string): void {
     ],
   }));
 }
-

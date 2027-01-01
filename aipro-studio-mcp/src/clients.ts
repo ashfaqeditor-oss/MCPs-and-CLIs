@@ -12,8 +12,9 @@ export interface OAuthClient {
 }
 
 /**
- * The connect page asks for an API key, so the result may only be sent to apps people really use.
- * Without this list, anyone could register their own address and send a victim a link to the page.
+ * The connect page gives an app the use of someone's Google sign-in, so the result may only be sent to
+ * apps people really use. Without this list, anyone could register an address of their own and send the
+ * owner a link to the page.
  */
 const TRUSTED_HOSTS = [
   "claude.ai",

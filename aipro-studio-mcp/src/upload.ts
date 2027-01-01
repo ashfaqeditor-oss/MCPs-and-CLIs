@@ -48,7 +48,7 @@ async function receiveWhole(request: Request, url: URL, uid: string, name?: stri
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.length === 0) throw new UserError("The file is empty.");
   if (bytes.length > LARGEST_AT_ONCE) throw new UserError("Files over 4 MB need the upload page.", `Open ${url.origin}${url.pathname.split("/").slice(0, 3).join("/")} in a browser.`);
-  const item = await addUpload(uid, bytes, request.headers.get("content-type") ?? "", readName(name));
+  const item = await addUpload(uid, bytes, readName(name));
   return json({ id: item.id, name: item.files[0]?.name });
 }
 
@@ -62,7 +62,7 @@ function readName(name = ""): string {
 
 /** Bigger files: ask for a place, send the parts, then finish. */
 async function control(request: Request, uid: string): Promise<Response> {
-  const body = (await request.json().catch(() => ({}))) as { name?: string; type?: string; size?: number; head?: string; upload?: string };
+  const body = (await request.json().catch(() => ({}))) as { name?: string; size?: number; head?: string; upload?: string };
 
   if (body.upload) {
     const { file } = await openUpload(body.upload);
@@ -70,7 +70,7 @@ async function control(request: Request, uid: string): Promise<Response> {
     const first = await store.get(`${file.id}/0`, { type: "arrayBuffer" });
     const rest = await Promise.all(Array.from({ length: partCount(file.size) - 1 }, (_, i) => store.getMetadata(`${file.id}/${i + 1}`)));
     if (!first || rest.includes(null)) throw new UserError("Part of the file is missing.", "Send it again.");
-    if (checkType(new Uint8Array(first), file.mime) !== file.mime) throw new UserError("The file changed while it was being sent.", "Send it again.");
+    if (checkType(new Uint8Array(first)) !== file.mime) throw new UserError("The file changed while it was being sent.", "Send it again.");
     const item = await addUploaded(uid, file);
     return json({ id: item.id, name: file.name });
   }
@@ -78,7 +78,7 @@ async function control(request: Request, uid: string): Promise<Response> {
   const size = Number(body.size);
   if (!Number.isInteger(size) || size <= 0) throw new UserError("The file is empty.");
   if (size > LARGEST) throw new UserError(`Files can be up to ${LARGEST / MB} MB.`);
-  const mime = checkType(new Uint8Array(Buffer.from(body.head ?? "", "base64")), body.type ?? "");
+  const mime = checkType(new Uint8Array(Buffer.from(body.head ?? "", "base64")));
   const file: MediaFile = { id: newMediaId(), mime, size, name: safeName(body.name ?? "upload", mime) };
   return json({ upload: await seal("upload-file", { uid, file, exp: inSeconds(2 * 60 * 60) }), parts: partCount(size), partBytes: PART_BYTES });
 }
@@ -107,9 +107,9 @@ const uploadPage = (): Response =>
     connect: ["'self'"],
     body: `
       <h1>Add files for your chat</h1>
-      <p>Pictures, video, audio, PDF or text, up to ${LARGEST / MB} MB each.</p>
+      <p>Pictures and video, up to ${LARGEST / MB} MB each.</p>
       <label class="drop" id="drop">
-        <input type="file" id="files" multiple class="hidden">
+        <input type="file" id="files" accept="image/*,video/*" multiple class="hidden">
         <strong>Choose files</strong>
         <span>or drop them here</span>
       </label>
